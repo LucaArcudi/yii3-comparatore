@@ -12,6 +12,16 @@ Prometheus, Grafana, Loki, Alloy e notifiche Telegram.
 Licenza [BSD-3-Clause](LICENSE) — contributi benvenuti, vedi
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Demo pubblica · Dopo il bonus
+
+Il modulo `Energy` confronta due offerte luce simulate sul costo di 12 e 24 mesi.
+Dopo l’avvio apri [Dopo il bonus](http://localhost:8080/dopo-il-bonus) senza
+effettuare il login. A 2.700 kWh annui cambia la durata per vedere quale offerta
+conviene una volta esaurito il bonus. Puoi anche consultare il JSON o scaricare
+il report interattivo per usarlo offline.
+
+[Guida al modulo, API e test](docs/dopo-il-bonus.md)
+
 ## Requisiti
 
 - Docker con Compose v2
