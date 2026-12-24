@@ -17,14 +17,14 @@ else
 endif
 
 DOCKER_COMPOSE := docker compose -f compose.yml
-TEST_COMPOSE_PROJECT_NAME ?= yii3-template-test
+TEST_COMPOSE_PROJECT_NAME ?= yii3-comparatore-test
 TEST_DB_PORT ?= 33060
 DOCKER_COMPOSE_TEST := COMPOSE_PROJECT_NAME=$(TEST_COMPOSE_PROJECT_NAME) DB_PORT=$(TEST_DB_PORT) docker compose -f compose.yml
 DOCKER_COMPOSE_TEST_RUN := $(DOCKER_COMPOSE_TEST) run --rm -e APP_ENV=test -e APP_DEBUG=false
 TRIVY_VERSION := 0.74.0
 TRIVY_IMAGE := aquasec/trivy:${TRIVY_VERSION}@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969
-TRIVY_APP_IMAGE := yii3-template-app:latest
-TRIVY_PROD_IMAGE := yii3-template-prod:local
+TRIVY_APP_IMAGE := yii3-comparatore-app:latest
+TRIVY_PROD_IMAGE := yii3-comparatore-prod:local
 TRIVY_CACHE_DIR := $(CURDIR)/.cache/trivy
 TRIVY_RUN := docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$(CURDIR):/work" -v "$(TRIVY_CACHE_DIR):/root/.cache/trivy" -w /work $(TRIVY_IMAGE)
 TRIVY_IMAGE_SCAN_FLAGS := --format table --exit-code 0 --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL --scanners vuln,misconfig,secret
@@ -149,7 +149,7 @@ trivy-config: ## Run Trivy configuration scan
 endif
 
 ifeq ($(PRIMARY_GOAL),trivy-image)
-trivy-image: ## Run Trivy image scan for yii3-template-app:latest
+trivy-image: ## Run Trivy image scan for yii3-comparatore-app:latest
 	$(TRIVY_RUN) image $(TRIVY_IMAGE_SCAN_FLAGS) $(TRIVY_APP_IMAGE)
 endif
 

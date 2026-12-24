@@ -24,7 +24,7 @@ for target in build up down stop clear shell yii composer rector cs-fix psalm co
 done
 
 test_output=$(make --no-print-directory -n test)
-assert_contains "$test_output" "COMPOSE_PROJECT_NAME=yii3-template-test" "make test"
+assert_contains "$test_output" "COMPOSE_PROJECT_NAME=yii3-comparatore-test" "make test"
 assert_contains "$test_output" "DB_PORT=33060" "make test"
 assert_contains "$test_output" "build app" "make test"
 assert_contains "$test_output" "up -d --wait db" "make test"

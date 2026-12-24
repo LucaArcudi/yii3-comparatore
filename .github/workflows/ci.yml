@@ -88,7 +88,7 @@ jobs:
           TRIVY_IGNOREFILE: /dev/null
         with:
           scan-type: image
-          image-ref: yii3-template-app:latest
+          image-ref: yii3-comparatore-app:latest
           scanners: vuln,misconfig,secret
           format: table
           exit-code: '0'
@@ -158,7 +158,7 @@ jobs:
           docker compose -f compose.yml run --rm app ./yii migrate:up -y
           # Bootstrap da zero: un DB vuoto deve essere ricostruibile dalla
           # sola catena di migration (disaster recovery / ambiente dev nuovo).
-          docker compose -f compose.yml exec -T db mysql -e "DROP DATABASE yii3_template; CREATE DATABASE yii3_template;"
+          docker compose -f compose.yml exec -T db mysql -e "DROP DATABASE yii3_comparatore; CREATE DATABASE yii3_comparatore;"
           docker compose -f compose.yml run --rm app ./yii migrate:up -y
           docker compose -f compose.yml run --rm app ./yii migrate:history
 

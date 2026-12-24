@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Backup del DB di produzione. Gira SUL VPS, invocato dal CD (o a mano)
-# come `bash /opt/yii3/scripts/backup-db.sh`.
+# come `bash /opt/yii3-comparatore/scripts/backup-db.sh`.
 set -euo pipefail
 umask 077
 
-DEPLOY_DIR="${DEPLOY_DIR:-/opt/yii3}"
+DEPLOY_DIR="${DEPLOY_DIR:-/opt/yii3-comparatore}"
 if [[ "$DEPLOY_DIR" != /* ]] || [ "$DEPLOY_DIR" = / ]; then
   echo "ERRORE: DEPLOY_DIR deve essere un percorso assoluto specifico" >&2
   exit 1
@@ -48,7 +48,7 @@ OUT="${BACKUP_DIR}/db_$(date +%F_%H-%M-%S).sql"
 # mysqldump; --single-transaction evita lock sulle tabelle dell'app live.
 MYSQL_PWD="$DB_PASSWORD" "${C[@]}" exec -T -e MYSQL_PWD db \
   mysqldump --no-tablespaces --single-transaction \
-  -u"${DB_USERNAME:-yii3_template}" "${DB_DATABASE:-yii3_template}" \
+  -u"${DB_USERNAME:-yii3_comparatore}" "${DB_DATABASE:-yii3_comparatore}" \
   > "$OUT" < /dev/null || { rm -f "$OUT"; exit 1; }
 
 # Un dump vuoto è un backup finto: meglio fallire qui che al restore.

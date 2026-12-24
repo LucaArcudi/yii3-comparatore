@@ -1,3 +1,8 @@
+# Yii3 Comparatore
+
+Applicazione web sviluppata con Yii3 per il confronto delle offerte
+di energia elettrica e l'analisi dei costi nel medio periodo.
+
 # Yii3 Template
 
 > Questo template è fornito "così com'è".
