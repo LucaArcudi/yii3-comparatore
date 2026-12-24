@@ -9,14 +9,14 @@ umask 077
 PROJECT_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$PROJECT_ROOT"
 
-RESTORE_PROJECT_NAME=${RESTORE_PROJECT_NAME:-yii3-template-restore-test}
+RESTORE_PROJECT_NAME=${RESTORE_PROJECT_NAME:-yii3-comparatore-restore-test}
 RESTORE_DB_PORT=${RESTORE_DB_PORT:-33061}
-DB_DATABASE=${DB_DATABASE:-yii3_template}
-TEST_ROOT=$(mktemp -d /tmp/yii3-template-restore.XXXXXX)
+DB_DATABASE=${DB_DATABASE:-yii3_comparatore}
+TEST_ROOT=$(mktemp -d /tmp/yii3-comparatore-restore.XXXXXX)
 DUMP_FILE="${TEST_ROOT}/database.sql"
 
-if [[ ! "$RESTORE_PROJECT_NAME" =~ ^yii3-template-restore-[a-z0-9_-]+$ ]]; then
-  echo "RESTORE_PROJECT_NAME deve usare il prefisso isolato yii3-template-restore-" >&2
+if [[ ! "$RESTORE_PROJECT_NAME" =~ ^yii3-comparatore-restore-[a-z0-9_-]+$ ]]; then
+  echo "RESTORE_PROJECT_NAME deve usare il prefisso isolato yii3-comparatore-restore-" >&2
   exit 1
 fi
 if [[ ! "$RESTORE_DB_PORT" =~ ^[0-9]+$ || ${#RESTORE_DB_PORT} -gt 5 ]] \
@@ -39,7 +39,7 @@ compose() {
 cleanup() {
   compose down --volumes --remove-orphans > /dev/null 2>&1 || true
   case "$TEST_ROOT" in
-    /tmp/yii3-template-restore.*)
+    /tmp/yii3-comparatore-restore.*)
       rm -rf -- "$TEST_ROOT"
       ;;
   esac

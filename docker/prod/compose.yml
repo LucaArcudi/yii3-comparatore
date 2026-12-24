@@ -1,6 +1,6 @@
 services:
   app:
-    image: ${APP_IMAGE:-ghcr.io/lucaarcudi/yii3-template:latest}
+    image: ${APP_IMAGE:-ghcr.io/lucaarcudi/yii3-comparatore:latest}
     depends_on:
       db:
         condition: service_healthy
@@ -8,8 +8,8 @@ services:
       APP_ENV: prod
       APP_DEBUG: "false"
       SERVER_NAME: "${SERVER_NAME:-:80}"
-      DB_DSN: "mysql:host=db;port=3306;dbname=${DB_DATABASE:-yii3_template}"
-      DB_USERNAME: "${DB_USERNAME:-yii3_template}"
+      DB_DSN: "mysql:host=db;port=3306;dbname=${DB_DATABASE:-yii3_comparatore}"
+      DB_USERNAME: "${DB_USERNAME:-yii3_comparatore}"
       DB_PASSWORD: "${DB_PASSWORD:?Set DB_PASSWORD in .env.prod}"
       AUTH_COOKIE_SECRET_KEY: "${AUTH_COOKIE_SECRET_KEY:?Set AUTH_COOKIE_SECRET_KEY in .env.prod}"
       # Proxy fidati per X-Forwarded-* (vuoto = default: reti private +
@@ -21,7 +21,7 @@ services:
     ports:
       # Solo loopback: il traffico pubblico passa dal reverse proxy Caddy (TLS);
       # la porta locale resta per healthcheck e debug dal VPS.
-      - "127.0.0.1:${APP_PORT:-8080}:80"
+      - "127.0.0.1:${APP_PORT:-8081}:80"
     volumes:
       - runtime:/app/runtime
       - caddy_data:/data
@@ -34,8 +34,8 @@ services:
   db:
     image: mysql:8.4@sha256:b3b90af2a6552ae30c266fdb7d5dd55f3afb72404bb78d37fe8a23eb857fd3fb
     environment:
-      MYSQL_DATABASE: "${DB_DATABASE:-yii3_template}"
-      MYSQL_USER: "${DB_USERNAME:-yii3_template}"
+      MYSQL_DATABASE: "${DB_DATABASE:-yii3_comparatore}"
+      MYSQL_USER: "${DB_USERNAME:-yii3_comparatore}"
       MYSQL_PASSWORD: "${DB_PASSWORD:?Set DB_PASSWORD in .env.prod}"
       MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env.prod}"
     healthcheck:

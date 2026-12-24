@@ -8,14 +8,14 @@ DEPLOY_SCRIPT="${PROJECT_ROOT}/scripts/deploy.sh"
 CHECKOUT_SCRIPT="${PROJECT_ROOT}/scripts/checkout-deploy-commit.sh"
 CD_WORKFLOW="${PROJECT_ROOT}/.github/workflows/cd.yml"
 DOCKERFILE="${PROJECT_ROOT}/docker/Dockerfile"
-TEST_ROOT=$(mktemp -d /tmp/yii3-template-production-scripts.XXXXXX)
+TEST_ROOT=$(mktemp -d /tmp/yii3-comparatore-production-scripts.XXXXXX)
 DEPLOY_ROOT="${TEST_ROOT}/deploy"
 FAKE_BIN="${TEST_ROOT}/bin"
 FAKE_DOCKER_LOG="${TEST_ROOT}/docker-args.log"
 
 cleanup() {
   case "$TEST_ROOT" in
-    /tmp/yii3-template-production-scripts.*)
+    /tmp/yii3-comparatore-production-scripts.*)
       rm -rf -- "$TEST_ROOT"
       ;;
   esac
@@ -36,11 +36,11 @@ assert_file_contains() {
 # I default preservano l'installazione esistente; il workflow può
 # sovrascriverli tramite GitHub Variables dopo la configurazione del repo.
 # shellcheck disable=SC2016
-assert_file_contains "$BACKUP_SCRIPT" 'DEPLOY_DIR="${DEPLOY_DIR:-/opt/yii3}"'
+assert_file_contains "$BACKUP_SCRIPT" 'DEPLOY_DIR="${DEPLOY_DIR:-/opt/yii3-comparatore}"'
 # shellcheck disable=SC2016
-assert_file_contains "$DEPLOY_SCRIPT" 'DEPLOY_DIR="${DEPLOY_DIR:-/opt/yii3}"'
+assert_file_contains "$DEPLOY_SCRIPT" 'DEPLOY_DIR="${DEPLOY_DIR:-/opt/yii3-comparatore}"'
 # shellcheck disable=SC2016
-assert_file_contains "$DEPLOY_SCRIPT" 'HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8080/login}"'
+assert_file_contains "$DEPLOY_SCRIPT" 'HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8081/login}"'
 # shellcheck disable=SC2016
 assert_file_contains "$CHECKOUT_SCRIPT" 'DEPLOY_REMOTE="${DEPLOY_REMOTE:-origin}"'
 # shellcheck disable=SC2016

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deploy di produzione. Gira SUL VPS, invocato dal CD (o a mano) come
-# `bash /opt/yii3/scripts/deploy.sh` dal checkout già allineato dallo step
+# `bash /opt/yii3-comparatore/scripts/deploy.sh` dal checkout già allineato dallo step
 # "Update repo files": la logica eseguita appartiene allo stesso commit
 # indicato dal tag immagine.
 #
@@ -23,8 +23,8 @@
 # comando docker ha comunque stdin rediretto, cintura e bretelle.
 set -euo pipefail
 
-DEPLOY_DIR="${DEPLOY_DIR:-/opt/yii3}"
-HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8080/login}"
+DEPLOY_DIR="${DEPLOY_DIR:-/opt/yii3-comparatore}"
+HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8081/login}"
 
 if [[ "$DEPLOY_DIR" != /* ]] || [ "$DEPLOY_DIR" = / ]; then
   echo "ERRORE: DEPLOY_DIR deve essere un percorso assoluto specifico" >&2

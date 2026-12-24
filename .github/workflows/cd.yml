@@ -75,11 +75,11 @@ jobs:
             exit 1
           fi
 
-          DEPLOY_DIR="${CONFIG_DEPLOY_DIR:-/opt/yii3}"
+          DEPLOY_DIR="${CONFIG_DEPLOY_DIR:-/opt/yii3-comparatore}"
           DEPLOY_REMOTE="${CONFIG_DEPLOY_REMOTE:-origin}"
           DEPLOY_BRANCH="${CONFIG_DEPLOY_BRANCH:-main}"
           VPS_SSH_PORT="${CONFIG_VPS_SSH_PORT:-22}"
-          HEALTH_URL="${CONFIG_HEALTH_URL:-http://127.0.0.1:8080/login}"
+          HEALTH_URL="${CONFIG_HEALTH_URL:-http://127.0.0.1:8081/login}"
 
           if [[ ! "$DEPLOY_DIR" =~ ^/[A-Za-z0-9._/-]+$ ]] \
             || [ "$DEPLOY_DIR" = / ] \

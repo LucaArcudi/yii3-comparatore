@@ -5,14 +5,14 @@ export GIT_CONFIG_SYSTEM=/dev/null
 
 PROJECT_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 HELPER="${PROJECT_ROOT}/scripts/checkout-deploy-commit.sh"
-TEST_ROOT=$(mktemp -d /tmp/yii3-template-deploy-test.XXXXXX)
+TEST_ROOT=$(mktemp -d /tmp/yii3-comparatore-deploy-test.XXXXXX)
 REMOTE_REPO="${TEST_ROOT}/remote.git"
 SEED_REPO="${TEST_ROOT}/seed"
 DEPLOY_REPO="${TEST_ROOT}/deploy"
 
 cleanup() {
   case "$TEST_ROOT" in
-    /tmp/yii3-template-deploy-test.*)
+    /tmp/yii3-comparatore-deploy-test.*)
       rm -rf -- "$TEST_ROOT"
       ;;
   esac

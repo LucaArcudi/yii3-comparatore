@@ -14,7 +14,7 @@ if [ -n "${DEPLOY_DIR:-}" ] && [ -n "${DEPLOY_REPO:-}" ] \
   exit 1
 fi
 
-DEPLOY_DIR="${DEPLOY_DIR:-${DEPLOY_REPO:-/opt/yii3}}"
+DEPLOY_DIR="${DEPLOY_DIR:-${DEPLOY_REPO:-/opt/yii3-comparatore}}"
 DEPLOY_REMOTE="${DEPLOY_REMOTE:-origin}"
 DEPLOY_BRANCH="${DEPLOY_BRANCH:-main}"
 REMOTE_REF="refs/remotes/${DEPLOY_REMOTE}/${DEPLOY_BRANCH}"
@@ -40,7 +40,7 @@ if [ ! -d "$DEPLOY_DIR" ]; then
   echo "ERRORE: repository di deploy $DEPLOY_DIR inesistente" >&2
   exit 1
 fi
-if [ "$DEPLOY_DIR" = /opt/yii3 ]; then
+if [ "$DEPLOY_DIR" = /opt/yii3-comparatore ]; then
   git config --global --get-all safe.directory 2>/dev/null | grep -qx "$DEPLOY_DIR" \
     || git config --global --add safe.directory "$DEPLOY_DIR"
 fi

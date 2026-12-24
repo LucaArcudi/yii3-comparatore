@@ -1,4 +1,4 @@
-# Deploy del template Yii3
+# Deploy del comparatore Yii3
 
 Il progetto distribuisce un'immagine FrankenPHP/Caddy con Docker Compose,
 GitHub Actions e GHCR su un VPS Linux tramite SSH. Il provisioning del server
@@ -35,7 +35,7 @@ Prerequisiti:
 - utente operativo, per esempio `deploy`, autorizzato a usare Docker;
 - accesso SSH a chiave e firewall aperto soltanto sulle porte necessarie;
 - DNS dell'applicazione diretto al VPS;
-- repository clonato nella directory di deploy (default `/opt/yii3`);
+- repository clonato nella directory di deploy (default `/opt/yii3-comparatore`);
 - chiave pubblica dedicata alla CD in `authorized_keys`;
 - accesso in sola lettura a GHCR sul VPS, se il package è privato.
 
@@ -72,7 +72,7 @@ legge le label Compose e pubblica sia l'app sia Grafana. La configurazione è
 versionata in [`docker/proxy/`](docker/proxy/), ma il bootstrap è manuale.
 
 ```bash
-cd /opt/yii3
+cd /opt/yii3-comparatore
 docker network inspect caddy_public >/dev/null 2>&1 || docker network create caddy_public
 install -d -m 0755 /home/deploy/caddy-proxy
 install -m 0644 docker/proxy/compose.yml docker/proxy/Caddyfile.base /home/deploy/caddy-proxy/
@@ -82,7 +82,7 @@ docker compose up -d
 docker compose ps
 ```
 
-Adattare `/opt/yii3` e `/home/deploy` se l'installazione usa percorsi o utenti
+Adattare `/opt/yii3-comparatore` e `/home/deploy` se l'installazione usa percorsi o utenti
 diversi. Installare sempre insieme `compose.yml` e `Caddyfile.base`. La CD
 ordinaria non aggiorna né riavvia questo stack.
 
@@ -121,11 +121,11 @@ essere presente nell'`authorized_keys` dell'utente configurato.
 
 | Nome | Default | Scopo |
 |---|---|---|
-| `DEPLOY_DIR` | `/opt/yii3` | Directory assoluta del checkout sul VPS |
+| `DEPLOY_DIR` | `/opt/yii3-comparatore` | Directory assoluta del checkout sul VPS |
 | `DEPLOY_REMOTE` | `origin` | Remote Git autorizzato per la release |
 | `DEPLOY_BRANCH` | `main` | Branch di cui lo SHA deve fare parte |
 | `VPS_SSH_PORT` | `22` | Porta SSH |
-| `HEALTH_URL` | `http://127.0.0.1:8080/login` | Endpoint HTTP(S) verificato dalla CD |
+| `HEALTH_URL` | `http://127.0.0.1:8081/login` | Endpoint HTTP(S) verificato dalla CD |
 
 L'assetto scelto usa Repository Secrets e Repository Variables. Un Environment
 GitHub `production`, con eventuali regole di approvazione e valori limitati
@@ -148,7 +148,7 @@ Il primo merge su `main` pubblica l'immagine e avvia la CD. A deploy concluso:
 
 ```bash
 curl -fsS "https://<PROD_HOST>/login" > /dev/null
-cd /opt/yii3
+cd /opt/yii3-comparatore
 docker compose --env-file .env.prod \
   -f docker/prod/compose.yml \
   -f docker/prod/compose.local.yml ps
