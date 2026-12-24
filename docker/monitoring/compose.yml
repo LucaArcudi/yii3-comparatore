@@ -120,7 +120,7 @@ services:
     restart: unless-stopped
 
   mysqld-exporter:
-    image: prom/mysqld-exporter:v0.16.0@sha256:617b7244a31922c30eeddb0e3b39b4c125e890d46179be4a30561b20f111ca6c
+    image: prom/mysqld-exporter:v0.21.0@sha256:afad0c59a154fea24ca5ea0e6f95f2b0b168601b111266963dc8a347715b5318
     # Si collega al MySQL dello stack app attraverso la sua network
     # (external): serve l'utente dedicato "exporter" con soli grant di
     # monitoraggio (PROCESS, REPLICATION CLIENT, SELECT ON *.*).
