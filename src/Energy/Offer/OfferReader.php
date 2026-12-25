@@ -4,12 +4,104 @@ declare(strict_types=1);
 
 namespace App\Energy\Offer;
 
+use Yiisoft\Data\Db\QueryDataReader;
+use Yiisoft\Data\Reader\Sort;
 use Yiisoft\Db\Connection\ConnectionInterface;
+use Yiisoft\Db\Expression\Expression;
 use Yiisoft\Db\Query\Query;
 
 final readonly class OfferReader
 {
     public function __construct(private ConnectionInterface $db) {}
+
+    public function getIndex(array $filters = [], string $sort = 'name'): QueryDataReader
+    {
+        $query = $this->versions();
+        $edition = (string) ($filters['edition'] ?? '');
+        if ($edition === '') {
+            $query->andWhere(['v.until_catalog_id' => null]);
+        } elseif ($edition === 'all' || $edition === 'removed') {
+            // Una sola voce per codice, anche quando è uscito e poi rientrato.
+            $latest = (new Query($this->db))
+                ->select(new Expression('MAX(id)'))
+                ->from('{{%energy_offer_version}}')
+                ->groupBy('offer_id');
+            $query->andWhere(['in', 'v.id', $latest]);
+            if ($edition === 'removed') {
+                $query->andWhere(['not', ['v.until_catalog_id' => null]]);
+            }
+        } else {
+            // Una versione invariata può coprire più edizioni. La fine è esclusiva.
+            $query->innerJoin(['c' => '{{%energy_catalog}}'], 'c.edition_date = :edition', [':edition' => $edition])
+                ->andWhere('first_seen.edition_date <= c.edition_date')
+                ->andWhere(['or', ['v.until_catalog_id' => null], 'closed.edition_date > c.edition_date']);
+        }
+
+        foreach (['code' => 'o.code', 'name' => 'v.name', 'seller_vat' => 'v.seller_vat'] as $name => $column) {
+            if (isset($filters[$name])) {
+                $query->andWhere(['like', $column, (string) $filters[$name]]);
+            }
+        }
+        foreach (['customer_type', 'offer_type'] as $field) {
+            if (isset($filters[$field])) {
+                $query->andWhere(['v.' . $field => $filters[$field]]);
+            }
+        }
+        if (isset($filters['valid_on'])) {
+            $day = (string) $filters['valid_on'];
+            $query->andWhere(['<=', 'v.valid_from', $day . ' 23:59:59'])
+                ->andWhere(['>=', 'v.valid_to', $day . ' 00:00:00']);
+        }
+
+        return new QueryDataReader(
+            query: $query,
+            sort: Sort::only(['name', 'code', 'seller_vat', 'customer_type', 'offer_type', 'valid_to'])->withOrderString($sort),
+        );
+    }
+
+    public function getView(int $offerId, ?int $versionId = null): ?array
+    {
+        $query = $this->versions()
+            ->addSelect(['v.source_xml'])
+            ->where(['o.id' => $offerId])
+            ->orderBy(['first_seen.edition_date' => SORT_DESC])
+            ->limit(1);
+        if ($versionId !== null) {
+            $query->andWhere(['v.id' => $versionId]);
+        }
+        $row = $query->one();
+
+        return is_array($row) ? $row : null;
+    }
+
+    public function history(int $offerId): QueryDataReader
+    {
+        return new QueryDataReader($this->versions()
+            ->where(['o.id' => $offerId])
+            ->orderBy(['first_seen.edition_date' => SORT_DESC]));
+    }
+
+    public function prices(int $versionId): QueryDataReader
+    {
+        return new QueryDataReader((new Query($this->db))
+            ->from('{{%energy_offer_price}}')
+            ->where(['version_id' => $versionId])
+            ->orderBy(['id' => SORT_ASC]));
+    }
+
+    private function versions(): Query
+    {
+        return (new Query($this->db))
+            ->select([
+                'o.id', 'o.code', 'version_id' => 'v.id', 'v.name', 'v.seller_vat',
+                'v.customer_type', 'v.offer_type', 'v.valid_from', 'v.valid_to',
+                'observed_from' => 'first_seen.edition_date', 'observed_until' => 'closed.edition_date',
+            ])
+            ->from(['v' => '{{%energy_offer_version}}'])
+            ->innerJoin(['o' => '{{%energy_offer}}'], 'o.id = v.offer_id')
+            ->innerJoin(['first_seen' => '{{%energy_catalog}}'], 'first_seen.id = v.from_catalog_id')
+            ->leftJoin(['closed' => '{{%energy_catalog}}'], 'closed.id = v.until_catalog_id');
+    }
 
     /**
      * Carica solo le offerte ancora presenti, indipendentemente dallo storico.

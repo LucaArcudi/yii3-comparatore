@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Aggiunte le griglie di sola lettura [Cataloghi, Offerte e Log importazioni](docs/energy-import.md#consultazione) nel menu Energy. Il dettaglio di un’offerta mostra condizioni, prezzi, sconti e storico delle versioni. La migrazione `M202612260001EnergyPermissions` assegna i sei permessi di consultazione al ruolo `ADMIN`.
+- Corretto il reindirizzamento a `/login` per chi apre una pagina protetta con un percorso annidato senza avere una sessione attiva.
 - Aggiunto [`energy:import`](docs/energy-import.md) per acquisire i cataloghi elettrici dal Portale Offerte o da XML locali. La migrazione `M202612250001EnergyCatalog` crea cinque tabelle MySQL per edizioni, offerte, versioni, prezzi e log. Il comando recupera le edizioni mancanti, riconosce i rientri e annulla l'intera edizione in caso di errore.
 - Rimosse la demo pubblica `/dopo-il-bonus`, la sua API `/api/dopo-il-bonus` e la simulazione `energy:compare`.
 - Chiuso e documentato il percorso dimostrativo Docker/CI/CD/monitoring dopo la verifica reale sul VPS: CD verde, target Prometheus tutti `UP`, `mysql_up == 1`, Grafana e Loki operativi, ingestione Alloy e notifica Telegram ricevuta. Il piano distingue ora la sola manutenzione Trivy con scadenza, gli extra infrastrutturali facoltativi, la manutenzione software P2-P5 e il backlog applicativo Yii3 P6-P7.

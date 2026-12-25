@@ -8,6 +8,9 @@ use App\Core\PermissionGroup\PermissionGroupPolicy;
 use App\Core\Permission\PermissionPolicy;
 use App\Core\Role\RolePolicy;
 use App\Core\User\UserPolicy;
+use App\Energy\Catalog\CatalogPolicy;
+use App\Energy\ImportLog\ImportLogPolicy;
+use App\Energy\Offer\OfferPolicy;
 use App\Mes\Task\TaskPolicy;
 use App\Shared\Navigation\NavigationProvider;
 use App\Shared\Services\PolicyAccessResolver;
@@ -29,6 +32,17 @@ final class NavigationProviderTest extends Unit
         ])));
 
         self::assertSame(['/', '/permission-group'], self::urls($provider->getVisibleTree()));
+    }
+
+    public function testEachEnergyListHasItsOwnAccessPolicy(): void
+    {
+        $provider = new NavigationProvider(new PolicyAccessResolver(new ArrayContainer([
+            CatalogPolicy::class => new AllowAccessPolicy(),
+            OfferPolicy::class => new DenyAccessPolicy(),
+            ImportLogPolicy::class => new AllowAccessPolicy(),
+        ])));
+
+        self::assertSame(['/', '/energy/catalog', '/energy/import-log'], self::urls($provider->getVisibleTree()));
     }
 
     /**

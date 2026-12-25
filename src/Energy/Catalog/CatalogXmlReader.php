@@ -12,7 +12,7 @@ use XMLReader;
 
 final class CatalogXmlReader
 {
-    private const XML_NAMESPACE = 'http://www.acquirenteunico.it/schemas/SII_AU/OffertaRetail/01';
+    public const XML_NAMESPACE = 'http://www.acquirenteunico.it/schemas/SII_AU/OffertaRetail/01';
 
     /** @return Generator<int, OfferInput> */
     public function offers(string $path): Generator

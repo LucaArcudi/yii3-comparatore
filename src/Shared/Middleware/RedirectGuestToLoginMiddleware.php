@@ -34,7 +34,7 @@ final class RedirectGuestToLoginMiddleware implements MiddlewareInterface
 
         $this->flash->set('warning', Translate::t('Effettua il login per continuare.'));
 
-        return new RedirectResponse('login');
+        return new RedirectResponse('/login');
 
     }
 }

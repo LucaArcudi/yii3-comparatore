@@ -8,6 +8,9 @@ use App\Core\PermissionGroup\PermissionGroupPolicy;
 use App\Core\Permission\PermissionPolicy;
 use App\Core\Role\RolePolicy;
 use App\Core\User\UserPolicy;
+use App\Energy\Catalog\CatalogPolicy;
+use App\Energy\ImportLog\ImportLogPolicy;
+use App\Energy\Offer\OfferPolicy;
 use App\Mes\Task\TaskPolicy;
 use App\Shared\Helpers\Translate;
 use App\Shared\Services\PolicyAccessResolver;
@@ -43,6 +46,33 @@ final readonly class NavigationProvider
                         'name' => Translate::t('Homepage'),
                         'icon' => 'fa-solid fa-rocket',
                         'url' => '/',
+                        '_children' => [],
+                    ],
+                ],
+            ],
+            [
+                'name' => Translate::t('Energy'),
+                'header' => true,
+                '_children' => [
+                    [
+                        'name' => Translate::t('Cataloghi'),
+                        'icon' => 'fa-solid fa-book-open',
+                        'url' => '/energy/catalog',
+                        'policyClass' => CatalogPolicy::class,
+                        '_children' => [],
+                    ],
+                    [
+                        'name' => Translate::t('Offerte'),
+                        'icon' => 'fa-solid fa-bolt',
+                        'url' => '/energy/offer',
+                        'policyClass' => OfferPolicy::class,
+                        '_children' => [],
+                    ],
+                    [
+                        'name' => Translate::t('Log importazioni'),
+                        'icon' => 'fa-solid fa-clock-rotate-left',
+                        'url' => '/energy/import-log',
+                        'policyClass' => ImportLogPolicy::class,
                         '_children' => [],
                     ],
                 ],

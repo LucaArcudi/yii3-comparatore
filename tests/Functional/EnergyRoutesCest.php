@@ -11,6 +11,17 @@ use function PHPUnit\Framework\assertSame;
 
 final class EnergyRoutesCest
 {
+    public function guestsMustLogInForAllEnergyPages(FunctionalTester $tester): void
+    {
+        foreach (['catalog', 'offer', 'import-log'] as $section) {
+            foreach (['', '/view/1'] as $path) {
+                $response = $tester->sendRequest(new ServerRequest(uri: '/energy/' . $section . $path));
+                assertSame(302, $response->getStatusCode());
+                assertSame('/login', $response->getHeaderLine('Location'));
+            }
+        }
+    }
+
     public function demoIsNoLongerPublic(FunctionalTester $tester): void
     {
         foreach (['/dopo-il-bonus', '/api/dopo-il-bonus'] as $uri) {

@@ -240,7 +240,7 @@ record di cui è owner; lo scope viene applicato a livello di query dal Reader.
 I moduli in `src/<Modulo>/` comprendono `Core` (User, Role, Permission,
 PermissionGroup, Notification, Log e i domini web Home/Error/NotFound/Language),
 `Mes` (Task) ed `Energy` (Catalog, Offer, ImportLog). Per il comando
-`energy:import` vedi la [guida Energy](energy-import.md). Le
+`energy:import`, le griglie e i permessi vedi la [guida Energy](energy-import.md). Le
 action CRUD seguono lo stesso schema:
 policy check → hydration dell'Input → validazione → Repository → flash +
 redirect, con audit log automatico; `WebActionService`
@@ -346,6 +346,8 @@ Regole e comandi:
   `1_0_0`, `1_0_1` e il seed — stesso ordine nei mount initdb.d dei compose;
 - la migrazione successiva `M202612250001EnergyCatalog` esegue
   `release_1_0_3.sql` e crea le tabelle Energy anche sui volumi esistenti.
+- `M202612260001EnergyPermissions` esegue `release_1_0_4.sql` e abilita
+  il ruolo `ADMIN` alla consultazione dei tre elenchi e dei relativi dettagli.
   La CI verifica la catena sia su un database inizializzato sia su uno vuoto.
 - initdb.d resta come fast-path del primo `up` (MySQL lo esegue **solo alla
   prima inizializzazione del volume**); in produzione le migration girano
