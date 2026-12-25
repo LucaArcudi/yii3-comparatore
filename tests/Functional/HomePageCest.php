@@ -18,6 +18,6 @@ final class HomePageCest
         );
 
         assertSame(302, $response->getStatusCode());
-        assertSame('login', $response->getHeaderLine('Location'));
+        assertSame('/login', $response->getHeaderLine('Location'));
     }
 }

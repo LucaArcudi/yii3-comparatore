@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Tests\Unit;
 
 use App\Energy\Catalog\CatalogImporter;
+use App\Energy\Catalog\CatalogReader;
 use App\Energy\Catalog\CatalogRepository;
 use App\Energy\Catalog\CatalogXmlReader;
 use App\Energy\Catalog\Commands\ImportCommand;
 use App\Energy\Catalog\OfferPortal;
 use App\Energy\ImportLog\ImportLogEntity;
+use App\Energy\ImportLog\ImportLogReader;
 use App\Energy\ImportLog\ImportLogRepository;
 use App\Energy\Offer\OfferReader;
 use App\Energy\Offer\OfferRepository;
@@ -93,6 +95,52 @@ final class EnergyImportSqlTest extends Unit
         self::assertSame(5, $this->countRows('energy_offer_version WHERE until_catalog_id IS NULL'));
     }
 
+    public function testOfferListsAndPricesFollowTheSelectedEdition(): void
+    {
+        $a = EnergyXml::offer('00001');
+        $b = EnergyXml::offer('00002');
+        $newPrice = EnergyXml::offer('00001', '0.192632');
+        $first = $this->file('20261218', EnergyXml::catalog($a, $b));
+        $same = $this->file('20261219', EnergyXml::catalog($a, $b));
+        $last = $this->file('20261220', EnergyXml::catalog($newPrice));
+        $this->importer->run([$first, $same]);
+        $this->importer->run([$last], 1);
+
+        $reader = new OfferReader($this->db);
+        $current = $reader->getIndex()->readOne();
+        $previous = $reader->getIndex(['edition' => '2026-12-19', 'code' => '00001'])->readOne();
+        self::assertSame('2026-12-18', $previous['observed_from']);
+        self::assertSame('2026-12-20', $previous['observed_until']);
+        self::assertSame('2026-12-20', $current['observed_from']);
+        self::assertNull($current['observed_until']);
+        self::assertSame(1, $reader->getIndex()->count());
+        self::assertSame(1, $reader->getIndex(['edition' => '2026-12-20'])->count());
+        self::assertSame(0, $reader->getIndex(['edition' => '2026-12-21'])->count());
+        self::assertSame(2, $reader->getIndex(['edition' => 'all'])->count());
+        $removed = $reader->getIndex(['edition' => 'removed'])->readOne();
+        self::assertSame('00002', $removed['code']);
+
+        $id = (int) $current['id'];
+        $version = (int) $previous['version_id'];
+        self::assertSame(2, $reader->history($id)->count());
+        self::assertSame($current['version_id'], $reader->getView($id)['version_id']);
+        self::assertSame($previous['version_id'], $reader->getView($id, $version)['version_id']);
+        self::assertNull($reader->getView((int) $removed['id'], $version));
+        self::assertSame('0.175120000000', $reader->prices($version)->readOne()['amount']);
+        self::assertSame('0.192632000000', $reader->prices((int) $current['version_id'])->readOne()['amount']);
+
+        $filters = ['name' => 'Sole', 'seller_vat' => '0012', 'customer_type' => '02', 'offer_type' => '01'];
+        self::assertSame(1, $reader->getIndex($filters + ['valid_on' => '2026-10-13'])->count());
+        self::assertSame(0, $reader->getIndex($filters + ['valid_on' => '2027-01-11'])->count());
+        self::assertSame(0, $reader->getIndex(['customer_type' => '01'])->count());
+
+        $return = $this->file('20261221', EnergyXml::catalog($newPrice, $b));
+        $this->importer->run([$return]);
+        self::assertSame(0, $reader->getIndex(['edition' => 'removed'])->count());
+        self::assertSame(2, $reader->getIndex(['edition' => 'all'])->count());
+        self::assertSame(1, $reader->getIndex(['edition' => '2026-12-20'])->count());
+    }
+
     public function testIdenticalFileIsSkippedButANewEditionCanHaveIdenticalContent(): void
     {
         $xml = EnergyXml::catalog(EnergyXml::offer('00001'));
@@ -105,6 +153,18 @@ final class EnergyImportSqlTest extends Unit
         self::assertSame(2, $this->countRows('energy_catalog'));
         self::assertSame(1, $this->countRows('energy_offer_version'));
         self::assertSame(3, $this->countRows('energy_import_log WHERE finished_at IS NOT NULL'));
+
+        $catalogs = new CatalogReader($this->db);
+        $logs = new ImportLogReader($this->db);
+        self::assertSame(['2026-12-19', '2026-12-18'], $catalogs->editionDates());
+        self::assertSame(2, $catalogs->getIndex()->count());
+        $filters = ['file_name' => '20261218', 'edition_date' => '2026-12-18'];
+        self::assertSame($start->catalogId, (int) $catalogs->getIndex($filters, 'file_name')->readOne()['id']);
+        $catalog = $catalogs->getView($start->catalogId);
+        self::assertSame(1, (int) $catalog['read_count']);
+        self::assertSame(ImportLogEntity::IMPORTED, $logs->getView((int) $catalog['log_id'])['status']);
+        self::assertSame(1, $logs->getIndex(['status' => 'skipped', 'file_name' => '20261218'])->count());
+        self::assertSame(0, $logs->getIndex(['started_at' => '2000-01-01'])->count());
 
         $conflict = $this->file('20261218', EnergyXml::catalog(EnergyXml::offer('00001', '0.40')));
         $older = $this->file('20261217', $xml);

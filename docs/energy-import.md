@@ -1,4 +1,4 @@
-# Energy · Importazione delle offerte luce
+# Energy · Importazione e consultazione delle offerte luce
 
 Il comando `energy:import` legge le offerte elettriche del mercato libero,
 domestiche e per altri usi, pubblicate dal
@@ -40,6 +40,42 @@ precedente all'ultima acquisita non può essere inserita retroattivamente.
 
 Non è installato alcun cron. Per la futura esecuzione giornaliera basta
 richiamare il comando senza argomenti.
+
+## Consultazione
+
+Dal menu **Energy** puoi consultare i dati già importati in MySQL. Le pagine
+sono di sola lettura. L’importazione resta affidata al comando `energy:import`.
+
+| Griglia | Percorso | Gruppo permessi |
+|---|---|---|
+| Cataloghi | `/energy/catalog` | `ENERGY_CATALOG` |
+| Offerte | `/energy/offer` | `ENERGY_OFFER` |
+| Log importazioni | `/energy/import-log` | `ENERGY_IMPORT_LOG` |
+
+La migrazione `M202612260001EnergyPermissions` assegna ad `ADMIN` i sei permessi.
+Per abilitare un altro ruolo, assegna il permesso con suffisso `_ACCESS` per
+il menu e la griglia. Per aprire il dettaglio serve anche `_VIEW_ALL`.
+Per esempio, per consultare i prezzi servono `ENERGY_OFFER_ACCESS` e
+`ENERGY_OFFER_VIEW_ALL`. I collegamenti tra sezioni rispettano i permessi
+della destinazione.
+
+1. In **Cataloghi** apri un’edizione e scegli **Vedi offerte**. La griglia
+   include anche le offerte rimaste invariate da edizioni precedenti.
+2. Entrando direttamente in **Offerte** trovi le offerte presenti nell’ultima
+   edizione. In **Filtri** puoi scegliere un’altra edizione, tutti i codici
+   oppure solo quelli usciti. Queste ultime due opzioni mostrano una riga per
+   codice con l’ultima versione osservata. Puoi anche cercare per codice,
+   nome, partita IVA del venditore, tipo cliente e tipo di prezzo.
+3. Usa **Valida il** per filtrare le offerte le cui condizioni commerciali
+   sono valide per almeno una parte della giornata. La data di edizione
+   seleziona invece il catalogo in cui cercare.
+4. Apri l’offerta per consultare canali di attivazione, pagamenti, validità,
+   prezzi per fascia, scaglioni e sconti. In **Storico versioni** seleziona
+   una riga per vedere i dati di quella versione. **Indietro** riapre la
+   griglia con filtri, ordinamento e pagina di partenza.
+5. In **Log importazioni** filtra per data di esecuzione, nome file o esito.
+   Il dettaglio riporta i contatori, il messaggio e, quando disponibile, il
+   collegamento al catalogo. I tentativi saltati restano nel log.
 
 ## Come interpretare lo storico
 
@@ -115,3 +151,7 @@ le verifiche del lettore e quelle sulla persistenza usa i due comandi seguenti.
 make test Unit EnergyCatalogTest
 make test Unit EnergyImportSqlTest
 ```
+
+Per verificare le griglie, i filtri e i permessi esegui
+`make test Unit EnergyConsultationTest` e `make test Functional EnergyConsultationCest`.
+Le prove funzionali usano ruoli e dati temporanei in transazione.

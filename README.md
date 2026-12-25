@@ -17,15 +17,19 @@ Prometheus, Grafana, Loki, Alloy e notifiche Telegram.
 Licenza [BSD-3-Clause](LICENSE) — contributi benvenuti, vedi
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Energy · Importazione dei cataloghi luce
+## Energy · Importazione e consultazione dei cataloghi luce
 
 Il modulo `Energy` importa le offerte elettriche del mercato libero dal Portale
 Offerte e conserva su MySQL lo storico di condizioni e prezzi. Dopo l'avvio
 e le migrazioni, `docker compose exec app ./yii energy:import` acquisisce
 l'ultima edizione. Le esecuzioni successive recuperano le nuove edizioni in ordine.
 
+Con il ruolo `ADMIN` apri **Energy → Offerte** per cercare un codice, consultare
+i prezzi e passare da una versione all'altra. **Cataloghi** elenca le edizioni
+acquisite e **Log importazioni** riporta gli esiti delle esecuzioni.
+
 Per iniziare da una data precedente, consulta la
-[guida all'importazione](docs/energy-import.md) prima del primo avvio.
+[guida Energy](docs/energy-import.md) prima del primo avvio.
 
 ## Requisiti
 
@@ -53,7 +57,7 @@ modifiche sono attive subito. Xdebug si abilita con `XDEBUG_MODE=debug` in
 
 Alla **prima** inizializzazione del volume, MySQL carica lo schema di base.
 Applica le migrazioni del framework (`yiisoft/db-migration`) per aggiungere
-le tabelle Energy. La catena di migrazioni ricostruisce anche un DB vuoto.
+le tabelle e i permessi Energy. La catena di migrazioni ricostruisce anche un DB vuoto.
 
 ```bash
 docker compose run --rm app ./yii migrate:up -y      # applica le migration
