@@ -4098,27 +4098,30 @@
         },
         {
             "name": "yiisoft/network-utilities",
-            "version": "1.2.1",
+            "version": "1.2.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/yiisoft/network-utilities.git",
-                "reference": "5efc2e4a2e92acaa01c13fcc0cbc9cc3cd633b37"
+                "reference": "2f4e6d2198a4af9c88b038cf7c7602071df10579"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/yiisoft/network-utilities/zipball/5efc2e4a2e92acaa01c13fcc0cbc9cc3cd633b37",
-                "reference": "5efc2e4a2e92acaa01c13fcc0cbc9cc3cd633b37",
+                "url": "https://api.github.com/repos/yiisoft/network-utilities/zipball/2f4e6d2198a4af9c88b038cf7c7602071df10579",
+                "reference": "2f4e6d2198a4af9c88b038cf7c7602071df10579",
                 "shasum": ""
             },
             "require": {
-                "php": "7.4.* || 8.0 - 8.5"
+                "php": "7.4.* || 8.0 - 8.6"
             },
             "require-dev": {
                 "bamarni/composer-bin-plugin": "^1.8.3",
-                "maglnet/composer-require-checker": "^3.8 || ^4.4",
+                "friendsofphp/php-cs-fixer": "^3.95",
+                "phpstan/phpstan": "^2.3.6",
                 "phpunit/phpunit": "^9.6.22",
-                "rector/rector": "^2.0.10",
-                "spatie/phpunit-watcher": "^1.23.6"
+                "rector/rector": "^2.8.5",
+                "shipmonk/composer-dependency-analyser": "^1.8",
+                "spatie/phpunit-watcher": "^1.23.6",
+                "yiisoft/code-style": "^1.1"
             },
             "type": "library",
             "extra": {
@@ -4163,7 +4166,7 @@
                     "type": "opencollective"
                 }
             ],
-            "time": "2025-11-28T08:12:08+00:00"
+            "time": "2026-12-04T08:14:16+00:00"
         },
         {
             "name": "yiisoft/psr-emitter",
