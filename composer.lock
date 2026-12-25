@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "b7bb8e0e90b958a5b6331ec0a596163a",
+    "content-hash": "c8a5a866348844b87340f82a5a66dfce",
     "packages": [
         {
             "name": "alexkart/curl-builder",
@@ -13038,12 +13038,15 @@
     "platform": {
         "php": "8.2 - 8.5",
         "ext-ctype": "*",
+        "ext-curl": "*",
         "ext-filter": "*",
-        "ext-mbstring": "*"
+        "ext-libxml": "*",
+        "ext-mbstring": "*",
+        "ext-simplexml": "*",
+        "ext-xmlreader": "*"
     },
     "platform-dev": {
-        "ext-dom": "*",
-        "ext-simplexml": "*"
+        "ext-dom": "*"
     },
     "plugin-api-version": "2.9.0"
 }

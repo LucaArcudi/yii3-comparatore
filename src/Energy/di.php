@@ -2,12 +2,20 @@
 
 declare(strict_types=1);
 
-use App\Energy\Comparison\Offer;
-use App\Energy\Comparison\OfferComparator;
+use App\Energy\Catalog\CatalogImporter;
+use App\Energy\Catalog\CatalogRepository;
+use App\Energy\Catalog\CatalogXmlReader;
+use App\Energy\Catalog\OfferPortal;
+use App\Energy\ImportLog\ImportLogRepository;
+use App\Energy\Offer\OfferReader;
+use App\Energy\Offer\OfferRepository;
 
 return [
-    OfferComparator::class => static fn(): OfferComparator => new OfferComparator(
-        new Offer('Luce Start', milliEuroPerKwh: 155, monthlyFeeCents: 900, firstYearCreditCents: 6000),
-        new Offer('Luce Base', milliEuroPerKwh: 140, monthlyFeeCents: 800),
-    ),
+    CatalogImporter::class => CatalogImporter::class,
+    CatalogRepository::class => CatalogRepository::class,
+    CatalogXmlReader::class => CatalogXmlReader::class,
+    OfferPortal::class => OfferPortal::class,
+    ImportLogRepository::class => ImportLogRepository::class,
+    OfferReader::class => OfferReader::class,
+    OfferRepository::class => OfferRepository::class,
 ];

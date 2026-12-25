@@ -17,15 +17,15 @@ Prometheus, Grafana, Loki, Alloy e notifiche Telegram.
 Licenza [BSD-3-Clause](LICENSE) — contributi benvenuti, vedi
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Demo pubblica · Dopo il bonus
+## Energy · Importazione dei cataloghi luce
 
-Il modulo `Energy` confronta due offerte luce simulate sul costo di 12 e 24 mesi.
-Dopo l’avvio apri [Dopo il bonus](http://localhost:8080/dopo-il-bonus) senza
-effettuare il login. A 2.700 kWh annui cambia la durata per vedere quale offerta
-conviene una volta esaurito il bonus. Puoi anche consultare il JSON o scaricare
-il report interattivo per usarlo offline.
+Il modulo `Energy` importa le offerte elettriche del mercato libero dal Portale
+Offerte e conserva su MySQL lo storico di condizioni e prezzi. Dopo l'avvio
+e le migrazioni, `docker compose exec app ./yii energy:import` acquisisce
+l'ultima edizione. Le esecuzioni successive recuperano le nuove edizioni in ordine.
 
-[Guida al modulo, API e test](docs/dopo-il-bonus.md)
+Per iniziare da una data precedente, consulta la
+[guida all'importazione](docs/energy-import.md) prima del primo avvio.
 
 ## Requisiti
 
@@ -39,8 +39,8 @@ CI): servizio `app` (FrankenPHP, build target `dev` con Xdebug) + servizio
 `db` (MySQL 8.4).
 
 ```bash
-git clone https://github.com/LucaArcudi/yii3-template.git
-cd yii3-template
+git clone https://github.com/LucaArcudi/yii3-comparatore.git
+cd yii3-comparatore
 cp .env.example .env
 docker compose up -d
 docker compose run --rm app composer install
@@ -51,11 +51,9 @@ su `localhost:3306` (`DB_PORT`). Il codice è bind-montato in `/app`: le
 modifiche sono attive subito. Xdebug si abilita con `XDEBUG_MODE=debug` in
 `.env`.
 
-Alla **prima** inizializzazione del volume, MySQL carica gli snapshot SQL
-di `database/` via initdb.d. Lo schema è comunque gestito dalle **migration
-del framework** (`yiisoft/db-migration`), che eseguono gli stessi snapshot
-idempotenti: su un DB già inizializzato registrano solo la history, su un
-DB vuoto fanno il bootstrap completo (la CI valida entrambi gli scenari).
+Alla **prima** inizializzazione del volume, MySQL carica lo schema di base.
+Applica le migrazioni del framework (`yiisoft/db-migration`) per aggiungere
+le tabelle Energy. La catena di migrazioni ricostruisce anche un DB vuoto.
 
 ```bash
 docker compose run --rm app ./yii migrate:up -y      # applica le migration
@@ -89,7 +87,7 @@ della CI. Falli passare prima di aprire una PR.
 | `make trivy-gate` | gate HIGH/CRITICAL con fix su filesystem e immagine prod |
 | `make help` | elenco completo dei target |
 
-`make test` usa il progetto Compose `yii3-template-test`, applica le migration
+`make test` usa il progetto Compose `yii3-comparatore-test`, applica le migration
 su un volume DB nuovo e rimuove container e volumi al termine anche in caso di
 errore. La porta MySQL di test predefinita è `33060`; può essere cambiata con
 `make test TEST_DB_PORT=<porta>`. I deploy di produzione non sono target Make:
