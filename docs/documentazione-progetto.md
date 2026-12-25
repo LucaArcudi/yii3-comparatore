@@ -237,9 +237,10 @@ La distinzione **`*_VIEW_ALL` vs `*_VIEW_OWN`** è implementata da
 `OwnershipScope` (`src/Shared/Data/Scope/`): chi ha solo `VIEW_OWN` vede solo i
 record di cui è owner; lo scope viene applicato a livello di query dal Reader.
 
-I moduli attuali: `Core` (User, Role, Permission, PermissionGroup,
-Notification, Log, più i domini web Home/Error/NotFound/Language) e `Mes`
-(Task), entrambi a fette verticali autocontenute in `src/<Modulo>/`. Le
+I moduli in `src/<Modulo>/` comprendono `Core` (User, Role, Permission,
+PermissionGroup, Notification, Log e i domini web Home/Error/NotFound/Language),
+`Mes` (Task) ed `Energy` (Catalog, Offer, ImportLog). Per il comando
+`energy:import` vedi la [guida Energy](energy-import.md). Le
 action CRUD seguono lo stesso schema:
 policy check → hydration dell'Input → validazione → Repository → flash +
 redirect, con audit log automatico; `WebActionService`
@@ -312,7 +313,7 @@ applicativi registrati in `config/console/commands.php` (es. `hello`,
 
 ### 5.1 Schema
 
-Tabelle (prefisso `core_` per il modulo Core, `mes_` per il modulo Mes):
+Il prefisso delle tabelle identifica il modulo di appartenenza.
 
 | Tabella | Contenuto |
 |---|---|
@@ -323,6 +324,9 @@ Tabelle (prefisso `core_` per il modulo Core, `mes_` per il modulo Mes):
 | `core_log` | Audit log delle entità |
 | `core_notification`, `core_notification_user` | Notifiche e stato di lettura per utente |
 | `mes_task` | Task (dominio d'esempio) |
+| `energy_catalog`, `energy_offer` | Edizioni del catalogo elettrico e codici delle offerte |
+| `energy_offer_version`, `energy_offer_price` | Condizioni osservate nel tempo, prezzi e sconti |
+| `energy_import_log` | Esiti e contatori dell'importazione |
 
 ### 5.2 Migrazioni e seed
 
@@ -340,10 +344,9 @@ Regole e comandi:
 - la prima migration è `release_1_0_2`, lo **schema base completo** (crea
   anche `core_user`, referenziata dalle FK delle altre release); seguono
   `1_0_0`, `1_0_1` e il seed — stesso ordine nei mount initdb.d dei compose;
-- ogni script resta rieseguibile senza errori (`CREATE TABLE IF NOT EXISTS`,
-  `INSERT ... ON DUPLICATE KEY` ecc.): su un DB già inizializzato la catena
-  registra solo la history, su un DB vuoto fa il bootstrap completo — la CI
-  valida entrambi gli scenari;
+- la migrazione successiva `M202612250001EnergyCatalog` esegue
+  `release_1_0_3.sql` e crea le tabelle Energy anche sui volumi esistenti.
+  La CI verifica la catena sia su un database inizializzato sia su uno vuoto.
 - initdb.d resta come fast-path del primo `up` (MySQL lo esegue **solo alla
   prima inizializzazione del volume**); in produzione le migration girano
   nel CD prima dell'avvio della nuova versione (§8.4);

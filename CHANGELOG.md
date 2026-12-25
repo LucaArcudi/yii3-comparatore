@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Aggiunto il modulo Energy con confronto di due offerte luce simulate, report HTML utilizzabile offline, endpoint JSON e comando `energy:compare`. Il modulo espone due rotte GET pubbliche e non richiede nuove tabelle. Vedi la [guida](docs/dopo-il-bonus.md).
+- Aggiunto [`energy:import`](docs/energy-import.md) per acquisire i cataloghi elettrici dal Portale Offerte o da XML locali. La migrazione `M202612250001EnergyCatalog` crea cinque tabelle MySQL per edizioni, offerte, versioni, prezzi e log. Il comando recupera le edizioni mancanti, riconosce i rientri e annulla l'intera edizione in caso di errore.
+- Rimosse la demo pubblica `/dopo-il-bonus`, la sua API `/api/dopo-il-bonus` e la simulazione `energy:compare`.
 - Chiuso e documentato il percorso dimostrativo Docker/CI/CD/monitoring dopo la verifica reale sul VPS: CD verde, target Prometheus tutti `UP`, `mysql_up == 1`, Grafana e Loki operativi, ingestione Alloy e notifica Telegram ricevuta. Il piano distingue ora la sola manutenzione Trivy con scadenza, gli extra infrastrutturali facoltativi, la manutenzione software P2-P5 e il backlog applicativo Yii3 P6-P7.
 - Monitoring verificato su uno stack Docker locale isolato; aggiunto un runbook per configurazione del bot Telegram e dell'utente MySQL exporter, avvio con env file esplicito e controlli di target, log e notifiche. GitHub Environment, restore reali e hardening host restano esplicitamente non bloccanti.
 - Corrette le entry Dependabot dei manifest Compose usando l'ecosistema `docker-compose`; il validatore operativo distingue ora queste directory dal Dockerfile gestito dall'ecosistema `docker`.
