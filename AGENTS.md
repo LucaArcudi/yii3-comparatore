@@ -1,8 +1,8 @@
 # Project Instructions for Codex
 
-This is a Yii3 web application template with CI/CD, database migrations,
-monitoring, deployment scripts, and production runbooks. These rules define
-how Codex works on this repository.
+This Yii3 application is built on the project template and includes the
+Energy module, CI/CD, database migrations, monitoring, deployment scripts,
+and production runbooks. These rules define how Codex works on this repository.
 
 ## Operating Rules
 
@@ -23,20 +23,38 @@ how Codex works on this repository.
 - Do not weaken CI, static analysis, security scans, or test coverage to make a
   change pass.
 
+## Before Proposing or Implementing a Domain
+
+- Read the closest existing feature before designing the solution. Use
+  `src/Mes/Task/` as the reference. Trace the relevant action through its
+  policy, input or filter, data access, view and tests. Check the actual
+  schema, permissions, module routes and DI definitions.
+- Identify the owning module, the domain to extend, what must survive a
+  request and what can be derived. In a plan, name the existing examples
+  you will follow and the concrete reason for any departure.
+- Deliver small, testable increments. When a feature needs persistent data,
+  include MySQL tables, typed entities and data access in the first increment.
+  Avoid temporary file or in-memory stores that would have to be replaced.
+  Compute derived results on demand unless the use case requires a record.
+
 ## Project Structure
 
-The codebase is organized in self-contained feature modules (vertical
-slices): `Core` (users, RBAC, notifications, audit log, error pages) and
-`Mes` (the reference business module). New domains must follow the module
-layout. Shared infrastructure lives under `src/Shared/`.
+A module groups related business domains. `Core` contains users, RBAC,
+notifications, audit logs and error pages. `Mes` is the reference business
+module and `Task` is a domain inside it. Keep each domain in one vertical slice
+under `src/<Module>/<Domain>/`. Extend the closest domain when it owns the
+behavior. A new table, screen or command alone does not require a new module.
 
 Module layout (e.g. `src/Core/`, `src/Mes/`):
 
-- Domain classes belong under `src/<Module>/<Domain>/` (Entity, Input,
-  Repository, Reader, Filter, Policy, Presenter, Scope).
-- Web actions belong under `src/<Module>/<Domain>/Actions/` and set
+- Place data classes in `src/<Module>/<Domain>/`. Follow the naming in
+  `src/Mes/Task/`, such as `TaskEntity.php` and `TaskReader.php`.
+- Use one invokable class per web action under
+  `src/<Module>/<Domain>/Actions/`. Actions that render views set
   `withViewPath('@src/<Module>/<Domain>/views')` on the view renderer.
 - Views belong under `src/<Module>/<Domain>/views/`.
+- Put domain commands in `src/<Module>/<Domain>/Commands/` and register them
+  in `config/console/commands.php` as for `user:create`.
 - Routes belong in `src/<Module>/routes.php` (array of `Route`/`Group`),
   DI definitions in `src/<Module>/di.php`; both are auto-discovered by
   `config/common/routes.php` and `config/common/di/modules.php`.
@@ -56,10 +74,69 @@ Shared infrastructure (`src/Shared/`):
 - Runtime visibility for menu items and dashboard components must go through a
   `policyClass` whose `canAccess()` method is the single source of truth.
 
+## Domain Implementation
+
+Follow the responsibilities in `src/Mes/Task/`. Implement only the parts
+needed for the requested operations. A read-only screen needs no write form.
+
+- **Entity** holds typed state and business rules. Follow `TaskEntity` and
+  extend `BaseEntity` for records with audit fields. Keep SQL and persistence
+  methods out of entities. Do not introduce Yii2-style ActiveRecord models.
+- **Input** normalizes and validates incoming data, then maps it to an entity.
+  For forms, follow `TaskInput::fill()`, its `yiisoft/validator` rules and
+  `toTask()`. Match lengths, ranges and nullability to the schema.
+- **Repository** loads entities for changes and persists them via
+  `yiisoft/db`. Map PHP `camelCase` properties to SQL `snake_case` columns
+  explicitly. Follow `TaskRepository` for creation and update metadata and
+  `EntityLogRepository` for CRUD audit logs. Use a transaction for writes
+  that must succeed together.
+- **Filter** validates list parameters. **Reader** builds parameterized
+  queries for lists and details. Follow `TaskReader::getIndex()` and
+  `getView()`. Select the required columns. For lists, use `QueryDataReader`
+  with allowed sort fields and database pagination.
+- **Policy** checks permissions through `AuthorizationService`. Enforce the
+  relevant check in each protected action, including direct detail URLs.
+  Where ownership matters, apply a **Scope** like `TaskScope` to both list
+  and detail queries for `VIEW_ALL` and `VIEW_OWN`.
+- **Presenter** formats values for the UI. Reuse shared `Grid`, `Detail`,
+  `FilterModal` and form widgets. Reuse `Translate::t()` for UI text and
+  `WebActionService` for navigation and responses. Preserve filters, sorting
+  and pagination on return. Include only the requested display modes.
+- Keep actions and commands thin. Put multi-step business operations in a
+  clearly named class in the owning domain. Keep queries out of views and
+  business rules out of templates. Use strict types, constructor injection
+  and explicit names. Prefer short methods a maintainer can follow from
+  input to result. Avoid generic wrappers, extra layers and interfaces with
+  no concrete use. Move code to `src/Shared/` when multiple domains need it.
+
+### Energy in this application
+
+- `Energy` is one module. `Catalog`, `Offer` and `ImportLog` are domains.
+  Keep versions and prices under `src/Energy/Offer/`. Use
+  `src/Energy/Catalog/CatalogImporter.php` as the reference for operations
+  spanning domains. Keep `energy:import` incremental and safe to rerun, with
+  a log for each attempt. Use the same command for daily host cron jobs.
+- Read [the Energy guide](docs/energy-import.md) before changing history.
+  Match offers by `COD_OFFERTA` as a string, retain decimal precision and
+  distinguish catalog presence from commercial validity. A version includes
+  its opening edition and excludes its closing edition. Calculate comparisons
+  from stored versions on demand. Do not persist comparison results.
+- Use the shared `Grid` for Energy lists, including prices and history.
+  Omit the Task card/grid tabs. Follow `src/Energy/Offer/Actions/` for
+  read-only access. Lists require `_ACCESS` and details also require
+  `_VIEW_ALL`. Imported offers have no per-user ownership.
+
 ## Development Rules
 
-- Schema changes must use `yiisoft/db-migration` and the existing migration
-  pattern. Do not add new `initdb.d` bootstrap scripts for schema evolution.
+- Use `yiisoft/db-migration` for schema changes. Pair an idempotent SQL
+  file in `database/migrations/` with a `SqlSnapshotMigration` subclass in
+  `src/Migrations/`. Follow module-prefixed table names such as `mes_task`.
+  Define keys, constraints and indexes around actual reads and writes.
+  Leave `initdb.d` unchanged for schema evolution, including when following
+  `docs/runbooks/nuovo-dominio-crud.md`.
+- Include required RBAC groups, permissions and intended role assignments in
+  the migration chain. Test allowed and denied access through the menu and
+  direct routes. Exercise database changes against isolated, migrated MySQL.
 - Add or update tests for every functional change.
 - Add a regression test when fixing a bug, when practical.
 - Update documentation and `CHANGELOG.md` when behavior, commands, workflows,
