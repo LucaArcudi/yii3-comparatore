@@ -27,6 +27,9 @@ l'ultima edizione. Le esecuzioni successive recuperano le nuove edizioni in ordi
 Con il ruolo `ADMIN` apri **Energy → Offerte** per cercare un codice, consultare
 i prezzi e passare da una versione all'altra. **Cataloghi** elenca le edizioni
 acquisite e **Log importazioni** riporta gli esiti delle esecuzioni.
+Con almeno due edizioni, apri **Energy → Confronto offerte** e scegli le date.
+La griglia evidenzia le offerte da verificare. Nel dettaglio trovi i valori
+precedenti e successivi, le differenze di prezzo e i percorsi XML.
 
 Per iniziare da una data precedente, consulta la
 [guida Energy](docs/energy-import.md) prima del primo avvio.

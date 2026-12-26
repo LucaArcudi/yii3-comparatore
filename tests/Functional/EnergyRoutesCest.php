@@ -13,7 +13,7 @@ final class EnergyRoutesCest
 {
     public function guestsMustLogInForAllEnergyPages(FunctionalTester $tester): void
     {
-        foreach (['catalog', 'offer', 'import-log'] as $section) {
+        foreach (['catalog', 'offer', 'inspection', 'import-log'] as $section) {
             foreach (['', '/view/1'] as $path) {
                 $response = $tester->sendRequest(new ServerRequest(uri: '/energy/' . $section . $path));
                 assertSame(302, $response->getStatusCode());

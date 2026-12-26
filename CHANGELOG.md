@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Aggiunto [Confronto offerte](docs/energy-import.md#confronto-offerte) al menu Energy. La griglia confronta due edizioni a scelta dallo storico MySQL, separa le variazioni di sola validità e mostra i campi modificati con il percorso XML. La migrazione `M202612260002EnergyInspectionPermissions` assegna i permessi di elenco e dettaglio ad `ADMIN`.
 - Aggiunte le griglie di sola lettura [Cataloghi, Offerte e Log importazioni](docs/energy-import.md#consultazione) nel menu Energy. Il dettaglio di un’offerta mostra condizioni, prezzi, sconti e storico delle versioni. La migrazione `M202612260001EnergyPermissions` assegna i sei permessi di consultazione al ruolo `ADMIN`.
 - Corretto il reindirizzamento a `/login` per chi apre una pagina protetta con un percorso annidato senza avere una sessione attiva.
 - Aggiunto [`energy:import`](docs/energy-import.md) per acquisire i cataloghi elettrici dal Portale Offerte o da XML locali. La migrazione `M202612250001EnergyCatalog` crea cinque tabelle MySQL per edizioni, offerte, versioni, prezzi e log. Il comando recupera le edizioni mancanti, riconosce i rientri e annulla l'intera edizione in caso di errore.

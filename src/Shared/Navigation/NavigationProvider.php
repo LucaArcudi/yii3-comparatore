@@ -10,6 +10,7 @@ use App\Core\Role\RolePolicy;
 use App\Core\User\UserPolicy;
 use App\Energy\Catalog\CatalogPolicy;
 use App\Energy\ImportLog\ImportLogPolicy;
+use App\Energy\Inspection\InspectionPolicy;
 use App\Energy\Offer\OfferPolicy;
 use App\Mes\Task\TaskPolicy;
 use App\Shared\Helpers\Translate;
@@ -66,6 +67,13 @@ final readonly class NavigationProvider
                         'icon' => 'fa-solid fa-bolt',
                         'url' => '/energy/offer',
                         'policyClass' => OfferPolicy::class,
+                        '_children' => [],
+                    ],
+                    [
+                        'name' => Translate::t('Confronto offerte'),
+                        'icon' => 'fa-solid fa-code-compare',
+                        'url' => '/energy/inspection',
+                        'policyClass' => InspectionPolicy::class,
                         '_children' => [],
                     ],
                     [

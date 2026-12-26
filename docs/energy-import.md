@@ -50,9 +50,12 @@ sono di sola lettura. L’importazione resta affidata al comando `energy:import`
 |---|---|---|
 | Cataloghi | `/energy/catalog` | `ENERGY_CATALOG` |
 | Offerte | `/energy/offer` | `ENERGY_OFFER` |
+| Confronto offerte | `/energy/inspection` | `ENERGY_INSPECTION` |
 | Log importazioni | `/energy/import-log` | `ENERGY_IMPORT_LOG` |
 
-La migrazione `M202612260001EnergyPermissions` assegna ad `ADMIN` i sei permessi.
+La migrazione `M202612260001EnergyPermissions` assegna ad `ADMIN` i sei permessi
+di cataloghi, offerte e log. `M202612260002EnergyInspectionPermissions` aggiunge
+`ENERGY_INSPECTION_ACCESS` e `ENERGY_INSPECTION_VIEW_ALL` allo stesso ruolo.
 Per abilitare un altro ruolo, assegna il permesso con suffisso `_ACCESS` per
 il menu e la griglia. Per aprire il dettaglio serve anche `_VIEW_ALL`.
 Per esempio, per consultare i prezzi servono `ENERGY_OFFER_ACCESS` e
@@ -76,6 +79,49 @@ della destinazione.
 5. In **Log importazioni** filtra per data di esecuzione, nome file o esito.
    Il dettaglio riporta i contatori, il messaggio e, quando disponibile, il
    collegamento al catalogo. I tentativi saltati restano nel log.
+
+## Confronto offerte
+
+Apri **Energy → Confronto offerte**. La pagina propone le ultime due edizioni
+importate. Per confrontare date anche distanti scegli prima l’edizione più
+vecchia, poi la più recente e premi **Confronta**. Puoi riaprire la stessa
+coppia tramite un link come `/energy/inspection?from=2026-12-18&to=2026-12-25`.
+
+La griglia iniziale **Da verificare** mostra i codici presenti in entrambe
+le edizioni con modifiche oltre le date di validità commerciale. Quando il
+conteggio è zero, usa i pulsanti del riepilogo per vedere gli altri gruppi.
+**Filtri** cerca per codice o per nome in entrambe le versioni. I conteggi
+tengono conto di questa ricerca.
+
+| Gruppo | Come leggere il conteggio |
+|---|---|
+| Da verificare | Cambiamenti nelle condizioni economiche, commerciali o in entrambe. Il solo cambio di formato di un importo ha un esito distinto. |
+| Solo date | Cambia esclusivamente l’inizio o la fine della validità, oppure entrambi. |
+| Modificate | Somma di **Da verificare** e **Solo date**. Ogni codice conta una volta. |
+| Nuove | Presenti solo nella seconda edizione e mai osservate prima della prima data scelta. |
+| Rientrate | Presenti solo nella seconda edizione, con almeno un’osservazione precedente alla prima data. |
+| Uscite | Presenti solo nella prima edizione. |
+| Invariate | Stesso contenuto nelle due edizioni, anche in caso di un’uscita intermedia. |
+
+Il confronto associa le offerte per `COD_OFFERTA`. Due codici distinti con lo
+stesso nome rimangono separati. Un’offerta assente in entrambe le edizioni
+resta fuori dal conteggio. Per ricostruire gli eventi intermedi consulta lo
+storico della singola offerta. Sommare le variazioni dei log giornalieri può
+dare risultati diversi dal confronto tra le due date.
+
+Apri il dettaglio per vedere le condizioni delle due versioni e la griglia
+dei campi cambiati con il percorso nel frammento XML. I collegamenti alle
+schede complete richiedono anche i permessi di **Offerte**. **Indietro**
+ripristina le date, i filtri, l’ordinamento e la pagina.
+
+Per un prezzo confrontabile la differenza è il secondo importo meno il primo,
+nella stessa unità. L’abbinamento tiene conto di componente, fascia e scaglione.
+Se l’identità è ambigua trovi i blocchi da verificare senza differenza numerica.
+La variazione di un prezzo unitario da sola non determina la spesa in bolletta.
+
+Il confronto è calcolato a richiesta sulle versioni MySQL. La pagina esamina
+l’XML solo per i codici comuni con impronte diverse e non salva il risultato.
+Il comando di importazione e la sua pianificazione rimangono invariati.
 
 ## Come interpretare lo storico
 
@@ -152,6 +198,7 @@ make test Unit EnergyCatalogTest
 make test Unit EnergyImportSqlTest
 ```
 
-Per verificare le griglie, i filtri e i permessi esegui
+Per verificare la classificazione, le fasce e la precisione degli importi
+esegui `make test Unit EnergyInspectionTest`. Per le griglie, i filtri e i permessi esegui
 `make test Unit EnergyConsultationTest` e `make test Functional EnergyConsultationCest`.
 Le prove funzionali usano ruoli e dati temporanei in transazione.

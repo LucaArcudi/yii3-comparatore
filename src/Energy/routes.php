@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Energy\Catalog\Actions as CatalogActions;
 use App\Energy\ImportLog\Actions as ImportLogActions;
+use App\Energy\Inspection\Actions as InspectionActions;
 use App\Energy\Offer\Actions as OfferActions;
 use App\Shared\Middleware\RedirectGuestToLoginMiddleware;
 use Yiisoft\Router\Route;
@@ -25,6 +26,14 @@ return [
         ->middleware(RedirectGuestToLoginMiddleware::class)
         ->action(OfferActions\ViewAction::class)
         ->name('energy/offer/view'),
+    Route::get('/energy/inspection')
+        ->middleware(RedirectGuestToLoginMiddleware::class)
+        ->action(InspectionActions\IndexAction::class)
+        ->name('energy/inspection/index'),
+    Route::get('/energy/inspection/view/{id:\d+}')
+        ->middleware(RedirectGuestToLoginMiddleware::class)
+        ->action(InspectionActions\ViewAction::class)
+        ->name('energy/inspection/view'),
     Route::get('/energy/import-log')
         ->middleware(RedirectGuestToLoginMiddleware::class)
         ->action(ImportLogActions\IndexAction::class)

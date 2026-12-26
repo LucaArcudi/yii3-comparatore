@@ -12,6 +12,7 @@ use App\Core\User\UserRepository;
 use App\Energy\Catalog\CatalogEntity;
 use App\Energy\Catalog\CatalogRepository;
 use App\Energy\Catalog\CatalogXmlReader;
+use App\Energy\Inspection\InspectionPolicy;
 use App\Energy\Offer\OfferEntity;
 use App\Energy\Offer\OfferInput;
 use App\Energy\Offer\OfferPolicy;
@@ -137,10 +138,153 @@ final class EnergyConsultationCest
         assertStringContainsString('href="/energy/offer?code=TEST-HISTORY"', $html);
     }
 
-    private function offer(string $price): OfferInput
+    public function inspectionRequiresSpecificAccess(): void
+    {
+        $this->login();
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: '/energy/inspection'));
+        assertSame(403, $response->getStatusCode());
+    }
+
+    public function inspectionListAccessDoesNotGrantDetailAccess(): void
+    {
+        $container = $this->runner->getContainer();
+        $permission = $container->get(ConnectionInterface::class)->createCommand(
+            "SELECT id FROM core_permission WHERE code = 'ENERGY_INSPECTION_ACCESS'",
+        )->queryScalar();
+        $container->get(RoleRepository::class)->createWithPermissions(
+            new RoleEntity(name: 'Test inspection list', code: 'TEST_INSPECTION_LIST'),
+            [(int) $permission],
+        );
+        $this->login('TEST_INSPECTION_LIST');
+        assertTrue($container->get(InspectionPolicy::class)->canAccess());
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: '/energy/inspection/view/1'));
+        assertSame(403, $response->getStatusCode());
+    }
+
+    public function inspectionNeedsAtLeastTwoImportedEditions(): void
+    {
+        $this->login('ADMIN');
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: '/energy/inspection'));
+        assertSame(200, $response->getStatusCode());
+        assertStringContainsString('almeno due edizioni importate', (string) $response->getBody());
+    }
+
+    public function inspectionRejectsUnknownEditionsInDetailLinks(): void
+    {
+        $this->login('ADMIN');
+        $id = $this->createInspection();
+        $query = ['from' => '2001-01-31', 'to' => '2001-02-02'];
+        $response = $this->runner->runAndGetResponse(new ServerRequest(
+            uri: "/energy/inspection/view/$id?" . http_build_query($query),
+            queryParams: $query,
+        ));
+        assertSame(404, $response->getStatusCode());
+    }
+
+    public function reversedEditionsDoNotFallBackToTheLatestPair(): void
+    {
+        $this->login('ADMIN');
+        $this->createInspection();
+        $query = ['from' => '2001-02-02', 'to' => '2001-02-01'];
+        $response = $this->runner->runAndGetResponse(new ServerRequest(
+            uri: '/energy/inspection?' . http_build_query($query),
+            queryParams: $query,
+        ));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Seleziona due edizioni importate', $html);
+        assertStringNotContainsString('TEST-HISTORY', $html);
+    }
+
+    public function adminCanCompareTheLatestTwoEditionsFromTheGrid(): void
+    {
+        $this->login('ADMIN');
+        $id = $this->createInspection();
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: '/energy/inspection'));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Da verificare · 1', $html);
+        assertStringContainsString('app-admin-grid__table', $html);
+        assertStringContainsString('TEST-HISTORY', $html);
+        assertStringContainsString('Luce &amp; Sole', $html);
+        assertStringContainsString("/energy/inspection/view/$id?from=2001-02-01&amp;to=2001-02-02", $html);
+        assertStringNotContainsString('display=cards', $html);
+    }
+
+    public function adminCanReviewChangedFieldsAndReturnToTheFilteredGrid(): void
+    {
+        $this->login('ADMIN');
+        $id = $this->createInspection();
+        $query = [
+            'from' => '2001-02-01',
+            'to' => '2001-02-02',
+            '_return' => '/energy/inspection?from=2001-02-01&to=2001-02-02&status=price&sort=code&page=2',
+        ];
+        $response = $this->runner->runAndGetResponse(new ServerRequest(
+            uri: "/energy/inspection/view/$id?" . http_build_query($query),
+            queryParams: $query,
+        ));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('0,175120 €/kWh', $html);
+        assertStringContainsString('0,192632 €/kWh', $html);
+        assertStringContainsString('+0,017512 €/kWh', $html);
+        assertStringContainsString('offerta/ComponenteImpresa/IntervalloPrezzi/PREZZO', strip_tags($html));
+        assertStringContainsString('&lt;b&gt;Test&lt;/b&gt;', $html);
+        assertStringNotContainsString('<b>Test</b>', $html);
+        assertSame(2, substr_count($html, "/energy/offer/view/$id?version="));
+        assertStringContainsString('href="/energy/inspection?from=2001-02-01&amp;to=2001-02-02&amp;status=price&amp;sort=code&amp;page=2"', $html);
+    }
+
+    public function inspectionPermissionsAloneAllowPagingChangesButHideTheOfferLinks(): void
+    {
+        $container = $this->runner->getContainer();
+        $permissions = $container->get(ConnectionInterface::class)->createCommand(
+            "SELECT id FROM core_permission WHERE code IN ('ENERGY_INSPECTION_ACCESS', 'ENERGY_INSPECTION_VIEW_ALL')",
+        )->queryColumn();
+        $container->get(RoleRepository::class)->createWithPermissions(
+            new RoleEntity(name: 'Test inspection only', code: 'TEST_INSPECTION_ONLY'),
+            array_map('intval', $permissions),
+        );
+        $this->login('TEST_INSPECTION_ONLY');
+        $id = $this->createInspection('<Altro><A>1</A><B>2</B><C>3</C><D>4</D><E>5</E></Altro>');
+        $query = [
+            'from' => '2001-02-01',
+            'to' => '2001-02-02',
+            '_return' => '/energy/inspection?status=changed',
+        ];
+        $response = $this->runner->runAndGetResponse(new ServerRequest(
+            uri: "/energy/inspection/view/$id?" . http_build_query($query),
+            queryParams: $query,
+        ));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringNotContainsString('/energy/offer/view/', $html);
+        assertStringContainsString("/energy/inspection/view/$id?from=2001-02-01&amp;to=2001-02-02&amp;page=2", $html);
+        assertStringContainsString('_return=%2Fenergy%2Finspection%3Fstatus%3Dchanged', $html);
+    }
+
+    private function createInspection(string $additionalFields = ''): int
+    {
+        $container = $this->runner->getContainer();
+        $offers = $container->get(OfferRepository::class);
+        $catalogs = $container->get(CatalogRepository::class);
+        $id = $offers->create(new OfferEntity('TEST-HISTORY'));
+        $first = $catalogs->create(new CatalogEntity('2001-02-01', 'old.xml', str_repeat('a', 64)));
+        $second = $catalogs->create(new CatalogEntity('2001-02-02', 'new.xml', str_repeat('b', 64)));
+        $old = $this->offer('0.175120')->toVersion($id, $first);
+        $offers->createVersion($old);
+        $offers->closeVersions([$old->id], $second);
+        $extra = '<MetodoPagamento><MODALITA_PAGAMENTO>99</MODALITA_PAGAMENTO><DESCRIZIONE>&lt;b&gt;Test&lt;/b&gt;</DESCRIZIONE></MetodoPagamento>';
+        $offers->createVersion($this->offer('0.192632', $extra . $additionalFields)->toVersion($id, $second));
+
+        return $id;
+    }
+
+    private function offer(string $price, string $extra = ''): OfferInput
     {
         $ns = CatalogXmlReader::XML_NAMESPACE;
-        $xml = str_replace('<offerta>', '<offerta xmlns="' . $ns . '">', EnergyXml::offer('TEST-HISTORY', $price));
+        $xml = str_replace('<offerta>', '<offerta xmlns="' . $ns . '">', EnergyXml::offer('TEST-HISTORY', $price, $extra));
         return new OfferInput(new SimpleXMLElement($xml, LIBXML_NONET, false, $ns), $xml);
     }
 
