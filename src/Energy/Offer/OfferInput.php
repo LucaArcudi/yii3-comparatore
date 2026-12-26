@@ -98,7 +98,7 @@ final readonly class OfferInput
     }
 
     // Il percorso e le ripetizioni contano, l'ordine dei fratelli no.
-    private static function fingerprint(SimpleXMLElement $element): string
+    public static function fingerprint(SimpleXMLElement $element): string
     {
         $children = [];
         foreach ($element as $child) {

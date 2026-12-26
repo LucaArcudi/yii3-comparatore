@@ -16,25 +16,21 @@ final readonly class OfferReader
 
     public function getIndex(array $filters = [], string $sort = 'name'): QueryDataReader
     {
-        $query = $this->versions();
         $edition = (string) ($filters['edition'] ?? '');
         if ($edition === '') {
-            $query->andWhere(['v.until_catalog_id' => null]);
+            $query = $this->versions()->andWhere(['v.until_catalog_id' => null]);
         } elseif ($edition === 'all' || $edition === 'removed') {
             // Una sola voce per codice, anche quando è uscito e poi rientrato.
             $latest = (new Query($this->db))
                 ->select(new Expression('MAX(id)'))
                 ->from('{{%energy_offer_version}}')
                 ->groupBy('offer_id');
-            $query->andWhere(['in', 'v.id', $latest]);
+            $query = $this->versions()->andWhere(['in', 'v.id', $latest]);
             if ($edition === 'removed') {
                 $query->andWhere(['not', ['v.until_catalog_id' => null]]);
             }
         } else {
-            // Una versione invariata può coprire più edizioni. La fine è esclusiva.
-            $query->innerJoin(['c' => '{{%energy_catalog}}'], 'c.edition_date = :edition', [':edition' => $edition])
-                ->andWhere('first_seen.edition_date <= c.edition_date')
-                ->andWhere(['or', ['v.until_catalog_id' => null], 'closed.edition_date > c.edition_date']);
+            $query = $this->atEdition($edition);
         }
 
         foreach (['code' => 'o.code', 'name' => 'v.name', 'seller_vat' => 'v.seller_vat'] as $name => $column) {
@@ -57,6 +53,17 @@ final readonly class OfferReader
             query: $query,
             sort: Sort::only(['name', 'code', 'seller_vat', 'customer_type', 'offer_type', 'valid_to'])->withOrderString($sort),
         );
+    }
+
+    // Una versione invariata può coprire più edizioni. La fine è esclusiva.
+    public function atEdition(string $date, bool $includeSource = false): Query
+    {
+        $query = $this->versions()
+            ->innerJoin(['c' => '{{%energy_catalog}}'], 'first_seen.edition_date <= c.edition_date')
+            ->andWhere(['c.edition_date' => $date])
+            ->andWhere(['or', ['v.until_catalog_id' => null], 'closed.edition_date > c.edition_date']);
+
+        return $includeSource ? $query->addSelect(['v.content_hash', 'v.source_xml']) : $query;
     }
 
     public function getView(int $offerId, ?int $versionId = null): ?array

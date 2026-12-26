@@ -13,6 +13,8 @@ use App\Energy\Catalog\OfferPortal;
 use App\Energy\ImportLog\ImportLogEntity;
 use App\Energy\ImportLog\ImportLogReader;
 use App\Energy\ImportLog\ImportLogRepository;
+use App\Energy\Inspection\InspectionComparator;
+use App\Energy\Inspection\InspectionReader;
 use App\Energy\Offer\OfferReader;
 use App\Energy\Offer\OfferRepository;
 use App\Tests\Support\Data\EnergyXml;
@@ -139,6 +141,58 @@ final class EnergyImportSqlTest extends Unit
         self::assertSame(0, $reader->getIndex(['edition' => 'removed'])->count());
         self::assertSame(2, $reader->getIndex(['edition' => 'all'])->count());
         self::assertSame(1, $reader->getIndex(['edition' => '2026-12-20'])->count());
+    }
+
+    public function testInspectionUsesTheTwoSelectedEditionsAndRecognizesEarlierObservations(): void
+    {
+        $same = EnergyXml::offer('001');
+        $calendar = EnergyXml::offer('002');
+        $returned = EnergyXml::offer('003');
+        $removed = EnergyXml::offer('004');
+        $new = EnergyXml::offer('005');
+        $price = EnergyXml::offer('006');
+        $renamed = str_replace('Luce &amp; Sole', 'Solo prima', EnergyXml::offer('007'));
+        $changed = str_replace('10/01/2027', '15/01/2027', $calendar);
+        $editions = [
+            '20261217' => [$returned, $calendar, $same],
+            '20261218' => [$same, $calendar, $removed, $price, $renamed],
+            '20261219' => [$calendar, EnergyXml::offer('008')],
+            '20261220' => [$same, $changed, $returned, $new, EnergyXml::offer('006', '0.21'), EnergyXml::offer('007')],
+            '20261221' => [$new],
+        ];
+        foreach ($editions as $date => $offers) {
+            $file = $this->file((string) $date, EnergyXml::catalog(...$offers));
+            $log = $this->importer->run([$file], count($offers))[0];
+            self::assertSame(ImportLogEntity::IMPORTED, $log->status);
+        }
+        $reader = new InspectionReader($this->db, new OfferReader($this->db), new InspectionComparator());
+        $dates = ['from' => '2026-12-18', 'to' => '2026-12-20'];
+        $index = $reader->getIndex($dates + ['status' => 'all']);
+        self::assertSame(7, $index['reader']->count());
+        self::assertSame(5, $index['counts']['before']);
+        self::assertSame(6, $index['counts']['after']);
+        self::assertSame(4, $index['counts']['common']);
+        self::assertSame(3, $index['counts']['changed']);
+        self::assertSame(2, $index['counts']['review']);
+        $statuses = [];
+        foreach ($index['reader']->read() as $row) {
+            $id = (int) $row['id'];
+            $detail = $reader->getView($id, $dates['from'], $dates['to']);
+            self::assertSame($detail['result']->status, $index['statuses'][$id]);
+            $statuses[$row['code']] = $index['statuses'][$id];
+        }
+        ksort($statuses);
+        self::assertSame([
+            '001' => 'unchanged', '002' => 'dates', '003' => 'returned', '004' => 'removed',
+            '005' => 'new', '006' => 'price', '007' => 'commercial',
+        ], $statuses);
+        self::assertSame(2, $reader->getIndex($dates)['reader']->count());
+        self::assertSame(1, $reader->getIndex($dates + ['status' => 'dates'])['reader']->count());
+        self::assertSame('007', $reader->getIndex($dates + ['name' => 'Solo prima'])['reader']->readOne()['code']);
+        self::assertSame(0, $reader->getIndex($dates + ['code' => '004'])['reader']->count());
+        $absent = (new OfferReader($this->db))->getIndex(['edition' => 'all', 'code' => '008'])->readOne();
+        self::assertNull($reader->getView((int) $absent['id'], $dates['from'], $dates['to']));
+        self::assertSame(5, $this->countRows('energy_import_log'));
     }
 
     public function testIdenticalFileIsSkippedButANewEditionCanHaveIdenticalContent(): void
