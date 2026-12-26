@@ -8,8 +8,14 @@ and production runbooks. These rules define how Codex works on this repository.
 
 - Requests are made directly in the Codex conversation. A GitHub issue or a
   separate analysis document is not required.
-- Work on a dedicated branch cut from an up-to-date `origin/main`. Never push
-  directly to `main` and never force-push.
+- For a new task, check `git status --short --branch`, run
+  `git fetch origin main` and create a dedicated branch with
+  `git switch --no-track -c <branch> origin/main`. Verify with `git branch -vv`
+  that the new branch has no upstream. Use `origin/main` only as the base.
+- Continue related work on its existing branch. Preserve local changes and
+  leave publishing and upstream setup to the owner. The owner's first push
+  can set the matching remote branch with `git push -u origin <branch>`.
+  Never push directly to `main` or force-push.
 - Keep changes small, focused, and reviewable.
 - Do not delegate work to other agents unless the owner explicitly asks for
   it.
@@ -185,29 +191,31 @@ make test
 If a check cannot run because of the local environment, report the exact reason
 and the command that failed.
 
-## Commit And PR Rules
+## Staging and Owner Review
 
-- Use concise imperative commit messages.
-- Keep generated or unrelated local files out of commits.
-- Stage paths explicitly with `git add <path>`; never use `git commit -a`,
-  `git add -u`, or `git add -A`.
-- After the relevant checks pass, Codex may push only its dedicated branch
-  and open or update the corresponding pull request.
-- Codex never pushes to `main`, merges pull requests, triggers deployments
-  manually, or performs production operations. Review and merge remain owner
-  actions.
-- Before every push, check `git branch --show-current`, the configured remote,
-  and the diff being published.
-- Finish with a clean `git status` and report the branch, commit, PR, checks
-  run, and residual risks.
-- For Codex-authored work, add this trailer to the commit message:
+- **Only the owner commits and pushes.** Never commit, amend, push, publish
+  a branch, open or update a PR, merge, trigger a deployment or perform
+  production operations.
+- After verification, stage only your changes with explicit
+  `git add -- <path>` commands. Isolate your hunks in mixed files. Preserve
+  the owner's staged and unstaged work. Never use `git add .`, `git add -u`
+  or `git add -A`. Keep generated or unrelated files out of the change.
+- Review `git diff --cached`, run `git diff --cached --check` and confirm
+  `git status --short --branch`. Leave the task branch checked out and the
+  changes visible under **Staged Changes** in VS Code Source Control.
+- Draft a concise imperative commit message. Prefill Source Control when
+  simple, using a local Git template limited to the task branch. Preserve
+  existing templates and drafts. Avoid global settings and hooks. If prefill
+  is impractical, provide the message in chat and leave the changes staged.
+- Report the branch, staged changes, checks, residual risks and proposed
+  message. Include this trailer in the draft for Codex-authored work.
 
 ```text
 Co-Authored-By: Codex <noreply@openai.com>
 ```
 
-- PR summaries must include what changed, why it changed, tests run, residual
-  risks, and any manual verification steps.
+- When asked to draft a PR summary, include what changed, why, tests run,
+  residual risks and any manual verification steps.
 
 ## Safety Boundaries
 
