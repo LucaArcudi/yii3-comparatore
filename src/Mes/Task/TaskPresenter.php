@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Mes\Task;
 
+use App\Shared\Helpers\AppTime;
 use App\Shared\Helpers\Translate;
 use App\Shared\Widgets\Badge;
 
@@ -75,24 +76,12 @@ final readonly class TaskPresenter
 
     public function createdAt(): string
     {
-        $value = $this->get('created_at', $this->get('createdAt'));
-
-        if ($value === null || $value === '') {
-            return '-';
-        }
-
-        return date('d/m/Y H:i', strtotime((string) $value));
+        return AppTime::formatLocal((string) $this->get('created_at', $this->get('createdAt')));
     }
 
     public function updatedAt(): string
     {
-        $value = $this->get('updated_at', $this->get('updatedAt'));
-
-        if ($value === null || $value === '') {
-            return '-';
-        }
-
-        return date('d/m/Y H:i', strtotime((string) $value));
+        return AppTime::formatLocal((string) $this->get('updated_at', $this->get('updatedAt')));
     }
 
     public function createdBy(): string

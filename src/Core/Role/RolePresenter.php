@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Core\Role;
 
+use App\Shared\Helpers\AppTime;
+
 final readonly class RolePresenter
 {
     public function __construct(
@@ -42,24 +44,12 @@ final readonly class RolePresenter
 
     public function createdAt(): string
     {
-        $value = $this->get('created_at', $this->get('createdAt'));
-
-        if ($value === null || $value === '') {
-            return '-';
-        }
-
-        return date('d/m/Y H:i', strtotime((string) $value));
+        return AppTime::formatLocal((string) $this->get('created_at', $this->get('createdAt')));
     }
 
     public function updatedAt(): string
     {
-        $value = $this->get('updated_at', $this->get('updatedAt'));
-
-        if ($value === null || $value === '') {
-            return '-';
-        }
-
-        return date('d/m/Y H:i', strtotime((string) $value));
+        return AppTime::formatLocal((string) $this->get('updated_at', $this->get('updatedAt')));
     }
 
     public function createdBy(): string

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Mes\Task;
 
+use App\Shared\Data\LocalDateFilter;
 use Yiisoft\Data\Db\QueryDataReader;
 use Yiisoft\Data\Reader\Filter\All;
 use Yiisoft\Data\Reader\Filter\AndX;
@@ -121,7 +122,7 @@ final readonly class TaskReader
         }
 
         if (($filters['created_at'] ?? null) !== null) {
-            $items[] = new Like('created_at', (string) $filters['created_at']);
+            $items[] = LocalDateFilter::forUtcColumn('created_at', (string) $filters['created_at']);
         }
 
         return $items === [] ? new All() : new AndX(...$items);

@@ -29,11 +29,6 @@
       <code><![CDATA[$userId]]></code>
     </PossiblyNullArgument>
   </file>
-  <file src="src/Core/Log/LogPresenter.php">
-    <PossiblyFalseArgument>
-      <code><![CDATA[strtotime((string) $value)]]></code>
-    </PossiblyFalseArgument>
-  </file>
   <file src="src/Core/Notification/NotificationRepository.php">
     <RedundantCastGivenDocblockType>
       <code><![CDATA[(int) $userId]]></code>
@@ -61,11 +56,6 @@
     <MixedArgumentTypeCoercion>
       <code><![CDATA[$this->getUpdateRules()]]></code>
     </MixedArgumentTypeCoercion>
-  </file>
-  <file src="src/Core/PermissionGroup/PermissionGroupPresenter.php">
-    <PossiblyFalseArgument>
-      <code><![CDATA[strtotime((string) $value)]]></code>
-    </PossiblyFalseArgument>
   </file>
   <file src="src/Core/PermissionGroup/PermissionGroupReader.php">
     <InvalidReturnStatement>
@@ -100,10 +90,6 @@
     <MixedPropertyFetch>
       <code><![CDATA[$this->data->{$key}]]></code>
     </MixedPropertyFetch>
-    <PossiblyFalseArgument>
-      <code><![CDATA[strtotime((string) $value)]]></code>
-      <code><![CDATA[strtotime((string) $value)]]></code>
-    </PossiblyFalseArgument>
     <RedundantCondition>
       <code><![CDATA[is_array($this->data)]]></code>
     </RedundantCondition>
@@ -173,10 +159,6 @@
     <MixedPropertyFetch>
       <code><![CDATA[$this->data->{$key}]]></code>
     </MixedPropertyFetch>
-    <PossiblyFalseArgument>
-      <code><![CDATA[strtotime((string) $value)]]></code>
-      <code><![CDATA[strtotime((string) $value)]]></code>
-    </PossiblyFalseArgument>
     <RedundantCondition>
       <code><![CDATA[is_array($this->data)]]></code>
     </RedundantCondition>
@@ -285,13 +267,6 @@
       <code><![CDATA[UserEntity::statusOptions()[$this->status()] ?? Translate::t('Sconosciuto')]]></code>
       <code><![CDATA[UserEntity::statusOptions()[$this->status()] ?? Translate::t('Sconosciuto')]]></code>
     </MixedReturnStatement>
-    <PossiblyFalseArgument>
-      <code><![CDATA[strtotime((string) $value)]]></code>
-      <code><![CDATA[strtotime((string) $value)]]></code>
-      <code><![CDATA[strtotime((string) $value)]]></code>
-      <code><![CDATA[strtotime((string) $value)]]></code>
-      <code><![CDATA[strtotime((string) $value)]]></code>
-    </PossiblyFalseArgument>
     <RedundantCondition>
       <code><![CDATA[is_array($this->data)]]></code>
     </RedundantCondition>
@@ -360,8 +335,6 @@
       <code><![CDATA[TaskEntity::statusOptions()[$this->status()] ?? Translate::t('Unknown')]]></code>
     </MixedReturnStatement>
     <PossiblyFalseArgument>
-      <code><![CDATA[strtotime((string) $value)]]></code>
-      <code><![CDATA[strtotime((string) $value)]]></code>
       <code><![CDATA[strtotime((string) $value)]]></code>
     </PossiblyFalseArgument>
     <RedundantCast>

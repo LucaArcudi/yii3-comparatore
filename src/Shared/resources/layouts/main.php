@@ -7,6 +7,7 @@ use App\Core\Notification\NotificationPolicy;
 use App\Core\Notification\NotificationReader;
 use App\Core\User\UserIdentity;
 use App\Shared\Helpers\AppLocales;
+use App\Shared\Helpers\AppTime;
 use App\Shared\Helpers\PublicAssetResolver;
 use App\Shared\Helpers\Translate;
 use App\Shared\Navigation\NavigationProvider;
@@ -112,7 +113,7 @@ $menu = $menuTreeProvider->getVisibleTree();
 ?>
 <?php $this->beginPage() ?>
 <!doctype html>
-<html lang="<?= Html::encode($currentLocale) ?>">
+<html lang="<?= Html::encode($currentLocale) ?>" data-time-zone="<?= Html::encode(AppTime::DISPLAY_ZONE) ?>">
 <head>
     <meta charset="utf-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">

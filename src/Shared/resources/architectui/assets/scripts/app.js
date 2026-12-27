@@ -250,6 +250,20 @@
 
     const padDatePart = (value) => String(value).padStart(2, '0');
 
+    const appCalendar = new Intl.DateTimeFormat('en', {
+        timeZone: document.documentElement.dataset.timeZone,
+        year: 'numeric',
+        month: 'numeric',
+        day: 'numeric',
+    });
+
+    // Il calendario gestisce date senza orario. Solo "oggi" dipende dal fuso dell'applicazione.
+    const todayInApp = () => {
+        const parts = appCalendar.formatToParts(new Date());
+        const { year, month, day } = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+        return new Date(Number(year), Number(month) - 1, Number(day));
+    };
+
     const formatDateValue = (date) => [
         date.getFullYear(),
         padDatePart(date.getMonth() + 1),
@@ -441,7 +455,7 @@
 
     const renderDatePicker = (root, field, state) => {
         const selectedDate = parseDateValue(field.value);
-        const today = new Date();
+        const today = todayInApp();
         const monthDate = new Date(state.year, state.month, 1);
         const popup = root.querySelector('[data-date-picker-popup]');
 
@@ -569,7 +583,7 @@
                 return;
             }
 
-            const initialDate = parseDateValue(field.value) || new Date();
+            const initialDate = parseDateValue(field.value) || todayInApp();
             const state = {
                 isOpen: false,
                 month: initialDate.getMonth(),
@@ -677,7 +691,7 @@
                 }
 
                 if (target.dataset.datePickerToday === 'true') {
-                    commitValue(formatDateValue(new Date()));
+                    commitValue(formatDateValue(todayInApp()));
                     return;
                 }
 

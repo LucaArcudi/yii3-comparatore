@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Energy\ImportLog;
 
+use App\Shared\Data\LocalDateFilter;
 use Yiisoft\Data\Db\QueryDataReader;
 use Yiisoft\Data\Reader\Sort;
 use Yiisoft\Db\Connection\ConnectionInterface;
@@ -19,18 +20,20 @@ final readonly class ImportLogReader
         if (isset($filters['status'])) {
             $query->andWhere(['status' => $filters['status']]);
         }
-        if (isset($filters['started_at'])) {
-            $day = (string) $filters['started_at'];
-            $query->andWhere(['between', 'started_at', $day . ' 00:00:00', $day . ' 23:59:59']);
-        }
         if (isset($filters['file_name'])) {
             $query->andWhere(['like', 'file_name', (string) $filters['file_name']]);
         }
 
-        return new QueryDataReader(
+        $reader = new QueryDataReader(
             query: $query,
             sort: Sort::only(['id', 'started_at', 'file_name', 'status', 'read_count'])->withOrderString($sort),
         );
+
+        if (isset($filters['started_at'])) {
+            $reader = $reader->withFilter(LocalDateFilter::forUtcColumn('started_at', (string) $filters['started_at']));
+        }
+
+        return $reader;
     }
 
     public function getView(int $id): ?array

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Shared\Assets\ArchitectUi\ArchitectUiAsset;
 use App\Shared\Helpers\AppLocales;
+use App\Shared\Helpers\AppTime;
 use App\Shared\Helpers\PublicAssetResolver;
 use App\Shared\Helpers\Translate;
 use App\Shared\Params\ApplicationParams;
@@ -57,7 +58,7 @@ $pageModals = is_string($pageModalsParameter) && $pageModalsParameter !== ''
 ?>
 <?php $this->beginPage() ?>
 <!doctype html>
-<html lang="<?= Html::encode($currentLocale) ?>">
+<html lang="<?= Html::encode($currentLocale) ?>" data-time-zone="<?= Html::encode(AppTime::DISPLAY_ZONE) ?>">
 <head>
     <meta charset="utf-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">

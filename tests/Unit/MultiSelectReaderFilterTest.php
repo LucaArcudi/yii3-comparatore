@@ -5,6 +5,12 @@ declare(strict_types=1);
 namespace App\Tests\Unit;
 
 use App\Shared\Data\Scope\OwnershipScopeInterface;
+use App\Core\Permission\PermissionReader;
+use App\Core\Permission\PermissionScope;
+use App\Core\PermissionGroup\PermissionGroupReader;
+use App\Core\PermissionGroup\PermissionGroupScope;
+use App\Core\Role\RoleReader;
+use App\Core\Role\RoleScope;
 use App\Core\User\UserFilter;
 use App\Core\User\UserReader;
 use App\Core\User\UserScope;
@@ -48,6 +54,29 @@ final class MultiSelectReaderFilterTest extends Unit
 
         self::assertStringContainsString('`start_date` = \'2026-05-01\'', $sql);
         self::assertStringContainsString('`end_date` = \'2026-05-31\'', $sql);
+    }
+
+    public function testTechnicalDateFiltersUseTheUtcBoundsOfTheItalianDay(): void
+    {
+        $db = $this->db();
+        $scope = $this->noopOwnershipScope();
+        $readers = [
+            [$this->userReader(), 'last_login_at'],
+            [$this->taskReader(), 'created_at'],
+            [new RoleReader($db, new RoleScope($scope)), 'created_at'],
+            [new PermissionReader($db, new PermissionScope($scope)), 'created_at'],
+            [new PermissionGroupReader($db, new PermissionGroupScope($scope)), 'created_at'],
+        ];
+
+        foreach ($readers as [$reader, $field]) {
+            $sql = $reader->getIndex([$field => '2026-07-01'], '')
+                ->getPreparedQuery()
+                ->createCommand()
+                ->getRawSql();
+
+            self::assertStringContainsString("`{$field}` >= '2026-06-30 22:00:00'", $sql);
+            self::assertStringContainsString("`{$field}` < '2026-07-01 22:00:00'", $sql);
+        }
     }
 
     public function testUserRolesRequireEverySelectedRole(): void

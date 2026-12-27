@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Core\User;
 
+use App\Shared\Helpers\AppTime;
 use App\Shared\Helpers\Translate;
 use App\Shared\Widgets\Badge;
 
@@ -69,57 +70,27 @@ final readonly class UserPresenter
 
     public function createdAt(): string
     {
-        $value = $this->get('created_at', $this->get('createdAt'));
-
-        if ($value === null || $value === '') {
-            return '-';
-        }
-
-        return date('d/m/Y H:i', strtotime((string) $value));
+        return AppTime::formatLocal((string) $this->get('created_at', $this->get('createdAt')));
     }
 
     public function updatedAt(): string
     {
-        $value = $this->get('updated_at', $this->get('updatedAt'));
-
-        if ($value === null || $value === '') {
-            return '-';
-        }
-
-        return date('d/m/Y H:i', strtotime((string) $value));
+        return AppTime::formatLocal((string) $this->get('updated_at', $this->get('updatedAt')));
     }
 
     public function lastLoginAt(): string
     {
-        $value = $this->get('last_login_at', $this->get('lastLoginAt'));
-
-        if ($value === null || $value === '') {
-            return '-';
-        }
-
-        return date('d/m/Y H:i', strtotime((string) $value));
+        return AppTime::formatLocal((string) $this->get('last_login_at', $this->get('lastLoginAt')));
     }
 
     public function passwordChangedAt(): string
     {
-        $value = $this->get('password_changed_at', $this->get('passwordChangedAt'));
-
-        if ($value === null || $value === '') {
-            return '-';
-        }
-
-        return date('d/m/Y H:i', strtotime((string) $value));
+        return AppTime::formatLocal((string) $this->get('password_changed_at', $this->get('passwordChangedAt')));
     }
 
     public function passwordExpiresAt(): string
     {
-        $value = $this->get('password_expires_at', $this->get('passwordExpiresAt'));
-
-        if ($value === null || $value === '') {
-            return Translate::t('Mai');
-        }
-
-        return date('d/m/Y H:i', strtotime((string) $value));
+        return AppTime::formatLocal((string) $this->get('password_expires_at', $this->get('passwordExpiresAt')), empty: Translate::t('Mai'));
     }
 
     public function createdBy(): string

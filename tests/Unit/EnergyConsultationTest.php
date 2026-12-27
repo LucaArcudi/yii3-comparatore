@@ -78,6 +78,7 @@ final class EnergyConsultationTest extends Unit
         self::assertSame('Domiciliazione bancaria · App', $data['payment']);
         self::assertTrue($data['single_band']);
         self::assertSame('13/10/2026 17:57:02', $data['valid_from']);
+        self::assertSame('10/01/2027 23:59:59', $data['valid_to']);
         self::assertSame('21/12/2026', $data['observed_until']);
     }
 

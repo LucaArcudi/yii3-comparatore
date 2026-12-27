@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Energy\Catalog\CatalogPresenter;
 use App\Energy\ImportLog\ImportLogPresenter;
 use App\Shared\Helpers\Translate;
 use App\Shared\Widgets\Crud\CrudActions;
@@ -73,7 +72,7 @@ echo Grid::render(
         new DataColumn(
             property: 'started_at',
             header: Translate::t('Inizio'),
-            content: static fn(array $row): string => CatalogPresenter::date((string) $row['started_at'], true),
+            content: static fn(array $row): string => (new ImportLogPresenter($row))->startedAt(),
         ),
         new DataColumn(
             property: 'file_name',

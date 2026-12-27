@@ -73,7 +73,7 @@ echo Grid::render(
         new DataColumn(
             property: 'created_at',
             header: Translate::t('Importato il'),
-            content: static fn(array $row): string => CatalogPresenter::date((string) $row['created_at'], true),
+            content: static fn(array $row): string => (new CatalogPresenter($row))->importedAt(),
         ),
         new DataColumn(
             header: Translate::t('Azioni'),

@@ -309,6 +309,28 @@ Email attuali: benvenuto alla registrazione e reset password.
 applicativi registrati in `config/console/commands.php` (es. `hello`,
 `App\Shared\Commands\HelloCommand`, da usare come scheletro).
 
+### 4.11 Fuso orario
+
+L'applicazione registra in **UTC** gli istanti tecnici, come creazione,
+modifica, accessi, scadenze delle password e importazioni.
+`Environment::prepare()` imposta UTC per PHP sia sul web sia da console.
+`config/common/di/db.php` imposta `+00:00` su ogni sessione MySQL
+dell'applicazione. La configurazione globale del server resta invariata.
+
+I presenter usano `AppTime::formatLocal()` per mostrare questi orari
+in **Europe/Rome**, anche sui dati storici. I layout passano lo stesso
+fuso al calendario per evidenziare il giorno corrente e selezionare **Oggi**
+anche quando il browser si trova in un altro fuso.
+
+Nei reader, `LocalDateFilter::forUtcColumn()` trasforma un giorno italiano
+in due limiti UTC. La query include la mezzanotte iniziale ed esclude
+quella successiva, così funziona anche nei giorni di 23 o 25 ore e può
+usare l'indice sulla colonna.
+
+Le date di inizio e fine dei Task, le edizioni dei cataloghi e la validità
+commerciale indicata negli XML mantengono il significato della fonte.
+I dati grezzi dei log di audit restano disponibili nel formato originale.
+
 ## 5. Database
 
 ### 5.1 Schema

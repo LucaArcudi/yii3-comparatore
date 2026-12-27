@@ -4,13 +4,12 @@ declare(strict_types=1);
 
 namespace App\Core\Log;
 
+use App\Shared\Helpers\AppTime;
 use App\Shared\Helpers\Translate;
 
-use function date;
 use function json_decode;
 use function json_encode;
 use function sprintf;
-use function strtotime;
 use function trim;
 
 use const JSON_PRETTY_PRINT;
@@ -83,17 +82,17 @@ final readonly class LogPresenter
 
     public function createdAt(): string
     {
-        return $this->formatDate($this->get('created_at'));
+        return AppTime::formatLocal((string) $this->get('created_at'), withSeconds: true);
     }
 
     public function entityCreatedAt(): string
     {
-        return $this->formatDate($this->get('entity_created_at'));
+        return AppTime::formatLocal((string) $this->get('entity_created_at'), withSeconds: true);
     }
 
     public function entityUpdatedAt(): string
     {
-        return $this->formatDate($this->get('entity_updated_at'));
+        return AppTime::formatLocal((string) $this->get('entity_updated_at'), withSeconds: true);
     }
 
     public function query(): string
@@ -139,15 +138,6 @@ final readonly class LogPresenter
     private function get(string $key, mixed $default = null): mixed
     {
         return $this->data[$key] ?? $default;
-    }
-
-    private function formatDate(mixed $value): string
-    {
-        if ($value === null || $value === '') {
-            return '-';
-        }
-
-        return date('d/m/Y H:i:s', strtotime((string) $value));
     }
 
     private function prettyJson(string $json): string

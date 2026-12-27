@@ -20,4 +20,17 @@ final class EnvironmentTest extends Unit
     {
         assertSame('test', Environment::appEnv());
     }
+
+    public function testPrepareSetsUtcRegardlessOfPhpConfiguration(): void
+    {
+        $original = date_default_timezone_get();
+        try {
+            date_default_timezone_set('America/New_York');
+            Environment::prepare();
+
+            assertSame('UTC', date_default_timezone_get());
+        } finally {
+            date_default_timezone_set($original);
+        }
+    }
 }

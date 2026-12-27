@@ -38,13 +38,20 @@ Se carichi direttamente il 18 e il 25, **lo storico conterrà due osservazioni**
 Per includere i giorni intermedi bisogna importarli prima del 25. Un'edizione
 precedente all'ultima acquisita non può essere inserita retroattivamente.
 
-Non è installato alcun cron. Per la futura esecuzione giornaliera basta
-richiamare il comando senza argomenti.
+Per l'esecuzione giornaliera il cron dell'host richiama il comando senza
+argomenti. Il progetto lascia la pianificazione all'host. Su un VPS con fuso
+`Europe/Berlin` o `Europe/Rome` la pianificazione `15 7 * * *` segue le 07:15
+italiane anche al cambio d'ora.
 
 ## Consultazione
 
 Dal menu **Energy** puoi consultare i dati già importati in MySQL. Le pagine
 sono di sola lettura. L’importazione resta affidata al comando `energy:import`.
+
+MySQL conserva in UTC gli orari di importazione. Per un avvio alle 07:15
+italiane troverai `06:15` in inverno e `05:15` in estate. I cataloghi e i log
+mostrano le 07:15 in entrambi i casi. Il filtro **Data esecuzione** cerca nel giorno
+italiano. Edizioni e orari di validità commerciale restano quelli della fonte.
 
 | Griglia | Percorso | Gruppo permessi |
 |---|---|---|
