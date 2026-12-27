@@ -82,6 +82,8 @@ final readonly class InspectionReader
         $pairs = $this->pairs($from, $to)->andWhere(['o.id' => $id]);
         $row = $this->sources($pairs, $from)->addSelect([
             'o.code', 'before_id' => 'a.version_id', 'after_id' => 'b.version_id',
+            // Nel solo dettaglio servono anche le quote invariate e le regole presenti nell'XML.
+            'before_xml' => 'a.source_xml', 'after_xml' => 'b.source_xml',
             'before_name' => 'a.name', 'after_name' => 'b.name',
             'before_start' => 'a.valid_from', 'after_start' => 'b.valid_from',
             'before_end' => 'a.valid_to', 'after_end' => 'b.valid_to',
@@ -90,6 +92,9 @@ final readonly class InspectionReader
             return null;
         }
         $row['result'] = $this->inspect($row);
+        $row['simulation'] = $row['before_xml'] !== null && $row['after_xml'] !== null
+            ? ImpactSimulation::fromVersions((string) $row['before_xml'], (string) $row['after_xml'], $row['result'])
+            : null;
         unset($row['before_xml'], $row['after_xml']);
 
         return $row;

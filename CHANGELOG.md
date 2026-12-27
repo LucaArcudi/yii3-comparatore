@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Aggiunta la [simulazione economica](docs/energy-import.md#simulazione-economica) nel dettaglio di **Energy → Confronto offerte**. Per due versioni dello stesso codice a prezzo fisso, il profilo F1/F2/F3 permette di stimare la differenza annua e la media mensile sulle voci confrontabili. Il dettaglio spiega le esclusioni. I calcoli usano `brick/math` e non richiedono migrazioni o nuovi import.
 - L'interfaccia di Core, Mes ed Energy mostra gli orari in `Europe/Rome`. I filtri per giorno e il pulsante **Oggi** seguono il calendario italiano, inclusi i cambi d'ora. PHP e le sessioni MySQL lavorano in UTC. Restano invariati i dati storici, le date dei Task e le date commerciali delle offerte.
 - Aggiunto [Confronto offerte](docs/energy-import.md#confronto-offerte) al menu Energy. La griglia confronta due edizioni a scelta dallo storico MySQL, separa le variazioni di sola validità e mostra i campi modificati con il percorso XML. La migrazione `M202612260002EnergyInspectionPermissions` assegna i permessi di elenco e dettaglio ad `ADMIN`.
 - Aggiunte le griglie di sola lettura [Cataloghi, Offerte e Log importazioni](docs/energy-import.md#consultazione) nel menu Energy. Il dettaglio di un’offerta mostra condizioni, prezzi, sconti e storico delle versioni. La migrazione `M202612260001EnergyPermissions` assegna i sei permessi di consultazione al ruolo `ADMIN`.

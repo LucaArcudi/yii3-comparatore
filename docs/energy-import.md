@@ -126,9 +126,63 @@ nella stessa unità. L’abbinamento tiene conto di componente, fascia e scaglio
 Se l’identità è ambigua trovi i blocchi da verificare senza differenza numerica.
 La variazione di un prezzo unitario da sola non determina la spesa in bolletta.
 
-Il confronto è calcolato a richiesta sulle versioni MySQL. La pagina esamina
+Il confronto è calcolato a richiesta sulle versioni MySQL. L’elenco esamina
 l’XML solo per i codici comuni con impronte diverse e non salva il risultato.
 Il comando di importazione e la sua pianificazione rimangono invariati.
+
+## Simulazione economica
+
+Nel dettaglio di **Confronto offerte**, se lo stesso codice compare in entrambe
+le edizioni, puoi stimare quanto spenderesti in un anno applicando le due
+versioni allo stesso profilo. Le date selezionano le condizioni da simulare.
+La distanza tra i cataloghi non cambia il periodo di calcolo.
+
+Inserisci i kWh annui in F1, F2 e F3 e premi **Calcola impatto**. I tre valori
+di esempio sono modificabili. Compila tutte le fasce, anche quelle a zero.
+Usa fino a 9 cifre intere e 3 decimali, con virgola o punto e senza separatori
+delle migliaia. Il modulo invia i dati in POST. Il profilo e il risultato
+restano fuori dall’URL e non vengono salvati. Il dettaglio mantiene i permessi
+`ENERGY_INSPECTION_ACCESS` e `ENERGY_INSPECTION_VIEW_ALL`.
+
+La simulazione usa i frammenti XML delle due versioni già importate, incluse
+le voci invariate. Richiede prezzi fissi senza riferimenti a indici. Abbina
+le componenti per nome, tipologia e macroarea e verifica che le fasce e le
+unità coincidano. Ogni prezzo in €/kWh si applica ai consumi indicati in tabella.
+
+| Tipo di prezzo | Fasce XML | Consumo applicato |
+|---|---|---|
+| Monorario (`01`) | `01` | F1 + F2 + F3 |
+| Biorario (`91`) | `01`, `91` | F1, poi F2 + F3 |
+| Triorario (`03`) | `01`, `02`, `03` | F1, F2, F3 separatamente |
+
+Una quota in €/anno senza fasce si somma una sola volta, anche con consumi
+nulli. La griglia mostra il dettaglio per componente e fascia. Il calcolo usa
+decimali esatti con `brick/math` e arrotonda ai centesimi solo nel riepilogo.
+La differenza annua è il secondo costo meno il primo. La media mensile divide
+questa differenza per 12. La variazione percentuale usa come base il primo
+costo e mostra un trattino se la base è zero.
+
+- **Calcolabile** indica che le componenti previste dalla simulazione sono
+  confrontabili. La stima esclude imposte, costi di rete e altri oneri di bolletta.
+- **Parzialmente calcolabile** mostra il subtotale delle voci confrontabili
+  e spiega le esclusioni. Per esempio, un canone invariato può dare una
+  differenza nulla anche quando cambia un prezzo a scaglioni escluso.
+- **Non calcolabile** indica che mancano voci confrontabili o che almeno una
+  versione dipende da un indice o ha un prezzo diverso dal fisso. In questo
+  caso il dettaglio mostra il motivo senza produrre importi.
+
+Restano fuori dal calcolo sconti, scaglioni, intervalli di prezzo con limiti
+temporali, fasce peak/off-peak, quote legate alla potenza, dispacciamento,
+componenti regolate e voci ambigue o presenti in una sola versione.
+
+### Esempio con AGN PIVA FIX
+
+Confrontando le edizioni del 18 e del 25 dicembre 2026 per il codice
+`001488ESFFL01XXAGNEAUPIVAFIXQT04`, il profilo di esempio di 4.000 kWh in F1,
+3.000 in F2 e 3.000 in F3 porta le voci a consumo da 1.740,640 € a 1.914,704 €
+(+10,00%). Con la quota fissa invariata di 216 € annui, la stima passa da
+1.956,64 € a 2.130,70 €. La differenza è **+174,06 € all’anno** (+8,90%),
+in media **+14,51 € al mese**.
 
 ## Come interpretare lo storico
 
@@ -206,6 +260,8 @@ make test Unit EnergyImportSqlTest
 ```
 
 Per verificare la classificazione, le fasce e la precisione degli importi
-esegui `make test Unit EnergyInspectionTest`. Per le griglie, i filtri e i permessi esegui
+esegui `make test Unit EnergyInspectionTest`. Per il profilo di consumo e i
+calcoli esegui `make test Unit EnergySimulationTest`. Per le griglie, i filtri,
+il modulo di simulazione e i permessi esegui
 `make test Unit EnergyConsultationTest` e `make test Functional EnergyConsultationCest`.
 Le prove funzionali usano ruoli e dati temporanei in transazione.

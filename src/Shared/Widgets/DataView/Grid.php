@@ -13,6 +13,7 @@ use Yiisoft\Yii\DataView\Pagination\OffsetPagination;
 
 class Grid
 {
+    /** @param positive-int $pageSize */
     public static function render(
         string $title,
         DataReaderInterface $reader,
@@ -21,6 +22,7 @@ class Grid
         string $variant = 'primary',
         ?callable $urlCreator = null,
         ?array $queryParameters = null,
+        int $pageSize = 5,
     ): string {
         $layout = (string) Html::div('{items}', ['class' => ['table-responsive', 'app-grid-wrapper']])->encode(false)
             . "\n"
@@ -66,7 +68,7 @@ class Grid
                     ->currentLinkClass('page-link')
                     ->disabledLinkClass('page-link'),
             )
-            ->pageSizeConstraint([5])
+            ->pageSizeConstraint([$pageSize])
             ->pageSizeTemplate(null)
             ->layout($layout),
             ['class' => 'app-admin-grid-shell'],

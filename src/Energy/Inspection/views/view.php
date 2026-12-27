@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Energy\Catalog\CatalogPresenter;
+use App\Energy\Inspection\ImpactSimulation;
 use App\Energy\Inspection\InspectionChange;
 use App\Energy\Inspection\InspectionPresenter;
 use App\Energy\Inspection\InspectionResult;
@@ -20,6 +21,7 @@ use Yiisoft\View\WebView;
  * @var WebView $this
  * @var array<string, mixed> $row
  * @var InspectionResult $result
+ * @var ImpactSimulation|null $simulation
  * @var array<string, string> $filters
  * @var callable $gridUrlCreator
  * @var string $currentUrl
@@ -58,6 +60,10 @@ echo Detail::render(
         Detail::htmlField('after', label: Translate::t('Catalogo del {date}', ['date' => $to]), valueAttributes: ['class' => 'text-break']),
     ],
 );
+
+if ($simulation !== null) {
+    require __DIR__ . '/simulation.php';
+}
 
 if ($result->changes === []) {
     $message = match ($result->status) {
