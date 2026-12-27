@@ -23,8 +23,10 @@ use App\Tests\Support\Data\EnergyXml;
 use Codeception\Attribute\Group;
 use HttpSoft\Message\ServerRequest;
 use SimpleXMLElement;
+use Yiisoft\Csrf\CsrfTokenInterface;
 use Yiisoft\Db\Connection\ConnectionInterface;
 use Yiisoft\Db\Transaction\TransactionInterface;
+use Yiisoft\Session\SessionInterface;
 use Yiisoft\User\CurrentUser;
 use Yiisoft\Yii\Runner\Http\HttpApplicationRunner;
 
@@ -273,7 +275,92 @@ final class EnergyConsultationCest
         assertStringContainsString('&lt;b&gt;Test&lt;/b&gt;', $html);
         assertStringNotContainsString('<b>Test</b>', $html);
         assertSame(2, substr_count($html, "/energy/offer/view/$id?version="));
+        assertStringContainsString('Non calcolabile', $html);
+        assertStringContainsString('scaglioni di consumo', $html);
+        assertStringNotContainsString('Calcola impatto', $html);
         assertStringContainsString('href="/energy/inspection?from=2001-02-01&amp;to=2001-02-02&amp;status=price&amp;sort=code&amp;page=2"', $html);
+    }
+
+    public function openingTheSimulationShowsAnEditableExampleWithoutAnEstimate(): void
+    {
+        $this->login('ADMIN');
+        $response = $this->runner->runAndGetResponse($this->simulationRequest());
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Profilo di consumo annuale di esempio', $html);
+        assertStringContainsString('#simulation" method="post"', $html);
+        assertStringContainsString('name="_csrf"', $html);
+        assertStringContainsString('name="f1" value="4000"', $html);
+        assertStringContainsString('name="f2" value="3000"', $html);
+        assertStringContainsString('name="f3" value="3000"', $html);
+        assertStringNotContainsString('Costi annui per componente', $html);
+    }
+
+    public function adminCanSimulateBothEditionsWithoutLosingTheReturnUrlOrHidingRows(): void
+    {
+        $this->login('ADMIN');
+        $response = $this->runner->runAndGetResponse($this->simulationRequest([
+            'f1' => '4000', 'f2' => '3000', 'f3' => '3000',
+        ]));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Simulazione economica', $html);
+        assertStringContainsString('10.000 kWh', $html);
+        assertStringContainsString('1.956,64 €', $html);
+        assertStringContainsString('2.130,70 €', $html);
+        assertStringContainsString('+174,06 €', $html);
+        assertStringContainsString('+14,51 €', $html);
+        assertStringContainsString('+8,90%', $html);
+        assertStringContainsString('1.740,64 € → 1.914,70 € (+10,00%)', $html);
+        assertStringContainsString('Quota &lt;annua&gt;', $html);
+        assertStringContainsString('Ultima componente', $html);
+        assertStringContainsString('Variazioni rilevate', $html);
+        assertStringContainsString('href="/energy/inspection?status=price&amp;page=2"', $html);
+        assertStringNotContainsString('f1=4000', $html);
+    }
+
+    public function partialSimulationWarnsAboutExcludedItems(): void
+    {
+        $this->login('ADMIN');
+        $request = $this->simulationRequest(
+            ['f1' => '0', 'f2' => '0', 'f3' => '0'],
+            EnergyXml::component('Prezzo &lt;speciale&gt;', ['01' => '1'], extra: '<CONSUMO_DA>2000</CONSUMO_DA>'),
+        );
+        $response = $this->runner->runAndGetResponse($request);
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Parzialmente calcolabile', $html);
+        assertStringContainsString('Stima parziale', $html);
+        assertStringContainsString('Prezzo &lt;speciale&gt;', $html);
+        assertStringContainsString('scaglioni di consumo', $html);
+        assertStringContainsString('216,00 €', $html);
+        assertStringNotContainsString('Prezzo <speciale>', $html);
+    }
+
+    public function incompleteProfilesShowFieldErrorsAndNoEstimate(): void
+    {
+        $this->login('ADMIN');
+        $response = $this->runner->runAndGetResponse($this->simulationRequest(['f1' => '17,25', 'f2' => '-1']));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('17,25', $html);
+        assertStringContainsString('Inserisci il consumo', $html);
+        assertStringContainsString('Usa un valore positivo', $html);
+        assertStringNotContainsString('Costi annui per componente', $html);
+    }
+
+    public function simulationRequiresTheInspectionDetailPermission(): void
+    {
+        $this->login();
+        $response = $this->runner->runAndGetResponse($this->simulationRequest(['f1' => '1', 'f2' => '2', 'f3' => '3']));
+        assertSame(403, $response->getStatusCode());
+    }
+
+    public function simulationRejectsInvalidCsrfTokens(): void
+    {
+        $this->login('ADMIN');
+        $request = $this->simulationRequest(['f1' => '1', 'f2' => '2', 'f3' => '3', '_csrf' => '']);
+        assertSame(422, $this->runner->runAndGetResponse($request)->getStatusCode());
     }
 
     public function inspectionPermissionsAloneAllowPagingChangesButHideTheOfferLinks(): void
@@ -302,6 +389,50 @@ final class EnergyConsultationCest
         assertStringNotContainsString('/energy/offer/view/', $html);
         assertStringContainsString("/energy/inspection/view/$id?from=2001-02-01&amp;to=2001-02-02&amp;page=2", $html);
         assertStringContainsString('_return=%2Fenergy%2Finspection%3Fstatus%3Dchanged', $html);
+    }
+
+    private function simulationRequest(?array $values = null, string $extra = ''): ServerRequest
+    {
+        $container = $this->runner->getContainer();
+        $offers = $container->get(OfferRepository::class);
+        $catalogs = $container->get(CatalogRepository::class);
+        $id = $offers->create(new OfferEntity('0001-D1'));
+        $rates = [
+            1 => ['01' => '0.175120', '02' => '0.188120', '03' => '0.158600'],
+            2 => ['01' => '0.192632', '02' => '0.206932', '03' => '0.174460'],
+        ];
+        foreach ($rates as $day => $prices) {
+            $catalog = $catalogs->create(new CatalogEntity("2001-02-0$day", "$day.xml", str_repeat((string) $day, 64)));
+            $xml = EnergyXml::tariff('03', EnergyXml::component('Prezzo fisso', $prices)
+                . EnergyXml::component('Quota &lt;annua&gt;', ['' => '216'], '01')
+                . EnergyXml::component('Ultima componente', ['01' => '0', '02' => '0', '03' => '0']) . $extra);
+            $node = new SimpleXMLElement($xml, LIBXML_NONET, false, CatalogXmlReader::XML_NAMESPACE);
+            $version = (new OfferInput($node, $xml))->toVersion($id, $catalog);
+            if (isset($previous)) {
+                $offers->closeVersions([$previous], $catalog);
+            }
+            $offers->createVersion($version);
+            $previous = $version->id;
+        }
+
+        $query = ['from' => '2001-02-01', 'to' => '2001-02-02', '_return' => '/energy/inspection?status=price&page=2'];
+        $uri = "/energy/inspection/view/$id?" . http_build_query($query);
+        if ($values === null) {
+            return new ServerRequest(uri: $uri, queryParams: $query);
+        }
+
+        // Il runner può avere già aperto una sessione PHP esterna a questa richiesta.
+        $session = $container->get(SessionInterface::class);
+        $session->close();
+        $token = $container->get(CsrfTokenInterface::class)->getValue();
+
+        return new ServerRequest(
+            uri: $uri,
+            queryParams: $query,
+            method: 'POST',
+            cookieParams: [$session->getName() => $session->getId()],
+            parsedBody: $values + ['_csrf' => $token],
+        );
     }
 
     private function createImportLog(string $fileName, string $startedAt, ?string $finishedAt = null): int

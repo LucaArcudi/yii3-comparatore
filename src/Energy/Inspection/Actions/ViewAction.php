@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Energy\Inspection\Actions;
 
 use App\Energy\Catalog\CatalogReader;
+use App\Energy\Inspection\ImpactSimulation;
 use App\Energy\Inspection\InspectionFilter;
 use App\Energy\Inspection\InspectionPolicy;
 use App\Energy\Inspection\InspectionReader;
+use App\Energy\Inspection\SimulationInput;
 use App\Energy\Offer\OfferPolicy;
 use App\Shared\Services\WebActionService;
 use Psr\Http\Message\ResponseInterface;
@@ -31,8 +33,12 @@ final readonly class ViewAction
         $this->viewRenderer = $viewRenderer->withViewPath('@src/Energy/Inspection/views');
     }
 
-    public function __invoke(ServerRequestInterface $request, #[RouteArgument('id')] int $id): ResponseInterface
-    {
+    public function __invoke(
+        ServerRequestInterface $request,
+        #[RouteArgument('id')]
+        int $id,
+        SimulationInput $input,
+    ): ResponseInterface {
         if (!$this->policy->canView()) {
             return $this->webAction->forbidden();
         }
@@ -46,12 +52,32 @@ final readonly class ViewAction
             return $this->webAction->notFound();
         }
 
+        /** @var ImpactSimulation|null $simulation */
+        $simulation = $row['simulation'];
+        $errors = [];
+        $profile = $impact = null;
+        if ($simulation?->canCalculate() && $this->webAction->isPost($request)) {
+            $body = $request->getParsedBody();
+            $validation = $input->fill(is_array($body) ? $body : [])->validate();
+            if ($validation->isValid()) {
+                $profile = $input->toProfile();
+                $impact = $simulation->calculate($profile);
+            } else {
+                $errors = $validation->getErrorMessagesIndexedByProperty();
+            }
+        }
+
         $dates = ['from' => $filters['from'], 'to' => $filters['to']];
         $navigation = $this->webAction->viewNavigation('energy.inspection', $id, $request, '/energy/inspection?' . http_build_query($dates));
 
         return $this->viewRenderer->render('view', [
             'row' => $row,
             'result' => $row['result'],
+            'simulation' => $simulation,
+            'input' => $input,
+            'errors' => $errors,
+            'profile' => $profile,
+            'impact' => $impact,
             'filters' => $filters,
             'gridUrlCreator' => $this->webAction->gridUrlCreator('energy/inspection/view', $dates, ['_return' => $navigation->backUrl]),
             'currentUrl' => $navigation->currentUrl,

@@ -58,24 +58,7 @@ final readonly class OfferInput
         $prices = [];
         /** @var SimpleXMLElement $component */
         foreach ($this->offer->ComponenteImpresa ?? [] as $component) {
-            if (!isset($component->IntervalloPrezzi)) {
-                throw new DomainException('Componente senza intervalli di prezzo.');
-            }
-            /** @var SimpleXMLElement $interval */
-            foreach ($component->IntervalloPrezzi as $interval) {
-                $prices[] = new OfferPriceEntity(
-                    kind: 'component',
-                    component: self::required($component->NOME, 'NOME', 512),
-                    componentType: self::required($component->TIPOLOGIA, 'TIPOLOGIA'),
-                    unit: self::required($interval->UNITA_MISURA, 'UNITA_MISURA'),
-                    amount: self::decimal(self::required($interval->PREZZO, 'PREZZO', 26)),
-                    macroArea: self::optional((string) $component->MACROAREA),
-                    priceType: self::optional((string) $interval->TIPO_PREZZO),
-                    band: self::optional((string) $interval->FASCIA_COMPONENTE),
-                    consumptionFrom: isset($interval->CONSUMO_DA) ? self::decimal((string) $interval->CONSUMO_DA) : null,
-                    consumptionTo: isset($interval->CONSUMO_A) ? self::decimal((string) $interval->CONSUMO_A) : null,
-                );
-            }
+            array_push($prices, ...self::componentPrices($component));
         }
         if ($prices === []) {
             throw new DomainException('Offerta priva di componenti di prezzo.');
@@ -92,6 +75,32 @@ final readonly class OfferInput
                     amount: self::decimal(self::required($price->PREZZO, 'PREZZO', 26)),
                 );
             }
+        }
+
+        return $prices;
+    }
+
+    /** @return list<OfferPriceEntity> */
+    public static function componentPrices(SimpleXMLElement $component): array
+    {
+        $prices = [];
+        if (!isset($component->IntervalloPrezzi)) {
+            throw new DomainException('Componente senza intervalli di prezzo.');
+        }
+        /** @var SimpleXMLElement $interval */
+        foreach ($component->IntervalloPrezzi as $interval) {
+            $prices[] = new OfferPriceEntity(
+                kind: 'component',
+                component: self::required($component->NOME, 'NOME', 512),
+                componentType: self::required($component->TIPOLOGIA, 'TIPOLOGIA'),
+                unit: self::required($interval->UNITA_MISURA, 'UNITA_MISURA'),
+                amount: self::decimal(self::required($interval->PREZZO, 'PREZZO', 26)),
+                macroArea: self::optional((string) $component->MACROAREA),
+                priceType: self::optional((string) $interval->TIPO_PREZZO),
+                band: self::optional((string) $interval->FASCIA_COMPONENTE),
+                consumptionFrom: isset($interval->CONSUMO_DA) ? self::decimal((string) $interval->CONSUMO_DA) : null,
+                consumptionTo: isset($interval->CONSUMO_A) ? self::decimal((string) $interval->CONSUMO_A) : null,
+            );
         }
 
         return $prices;

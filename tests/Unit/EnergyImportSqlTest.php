@@ -179,6 +179,10 @@ final class EnergyImportSqlTest extends Unit
             $id = (int) $row['id'];
             $detail = $reader->getView($id, $dates['from'], $dates['to']);
             self::assertSame($detail['result']->status, $index['statuses'][$id]);
+            self::assertSame(
+                in_array($detail['result']->status, ['new', 'returned', 'removed'], true),
+                $detail['simulation'] === null,
+            );
             $statuses[$row['code']] = $index['statuses'][$id];
         }
         ksort($statuses);

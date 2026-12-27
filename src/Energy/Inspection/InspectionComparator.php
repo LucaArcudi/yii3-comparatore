@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Energy\Inspection;
 
 use App\Energy\Catalog\CatalogXmlReader;
+use App\Energy\Offer\OfferComponent;
 use App\Energy\Offer\OfferInput;
 use SimpleXMLElement;
 
@@ -12,7 +13,7 @@ final class InspectionComparator
 {
     // L'import conserva l'ordine originale, che può variare tra due edizioni.
     private const KEYS = [
-        'ComponenteImpresa' => ['NOME', 'TIPOLOGIA', 'MACROAREA'],
+        'ComponenteImpresa' => OfferComponent::IDENTITY,
         'IntervalloPrezzi' => ['FASCIA_COMPONENTE', 'UNITA_MISURA', 'TIPO_PREZZO', 'CONSUMO_DA', 'CONSUMO_A'],
         'Sconto' => ['NOME'],
         'PrezziSconto' => ['TIPOLOGIA', 'UNITA_MISURA'],

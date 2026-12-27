@@ -7,6 +7,7 @@ use App\Energy\ImportLog\Actions as ImportLogActions;
 use App\Energy\Inspection\Actions as InspectionActions;
 use App\Energy\Offer\Actions as OfferActions;
 use App\Shared\Middleware\RedirectGuestToLoginMiddleware;
+use Yiisoft\Http\Method;
 use Yiisoft\Router\Route;
 
 return [
@@ -30,7 +31,7 @@ return [
         ->middleware(RedirectGuestToLoginMiddleware::class)
         ->action(InspectionActions\IndexAction::class)
         ->name('energy/inspection/index'),
-    Route::get('/energy/inspection/view/{id:\d+}')
+    Route::methods([Method::GET, Method::POST], '/energy/inspection/view/{id:\d+}')
         ->middleware(RedirectGuestToLoginMiddleware::class)
         ->action(InspectionActions\ViewAction::class)
         ->name('energy/inspection/view'),
