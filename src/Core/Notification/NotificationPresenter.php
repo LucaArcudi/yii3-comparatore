@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Core\Notification;
 
+use App\Shared\Helpers\AppTime;
 use App\Shared\Helpers\Translate;
 use Yiisoft\Html\Html;
 
@@ -37,9 +38,7 @@ final readonly class NotificationPresenter
 
     public function createdAt(): string
     {
-        $value = (string) ($this->value('created_at') ?? '');
-
-        return $value === '' ? '-' : $value;
+        return AppTime::formatLocal((string) $this->value('created_at', $this->value('createdAt')), withSeconds: true);
     }
 
     public function isRead(): bool

@@ -12,6 +12,7 @@ use App\Core\User\UserRepository;
 use App\Energy\Catalog\CatalogEntity;
 use App\Energy\Catalog\CatalogRepository;
 use App\Energy\Catalog\CatalogXmlReader;
+use App\Energy\ImportLog\ImportLogEntity;
 use App\Energy\Inspection\InspectionPolicy;
 use App\Energy\Offer\OfferEntity;
 use App\Energy\Offer\OfferInput;
@@ -61,6 +62,45 @@ final class EnergyConsultationCest
         $this->login();
         $response = $this->runner->runAndGetResponse(new ServerRequest(uri: '/energy/import-log/view/99999'));
         assertSame(403, $response->getStatusCode());
+    }
+
+    public function importDetailsShowItalianTimeForUtcTimestamps(): void
+    {
+        $this->login('ADMIN');
+        $db = $this->runner->getContainer()->get(ConnectionInterface::class);
+        assertSame('+00:00', $db->createCommand('SELECT @@session.time_zone')->queryScalar());
+        $id = $this->createImportLog('daily.xml', '2026-12-27 06:15:00', '2026-12-27 06:16:03');
+
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: "/energy/import-log/view/$id"));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('27/12/2026 07:15:00', $html);
+        assertStringContainsString('27/12/2026 07:16:03', $html);
+    }
+
+    public function importDateIncludesBothOccurrencesOfTheRepeatedHourAndExcludesTheNextMidnight(): void
+    {
+        $this->login('ADMIN');
+        $this->createImportLog('before.xml', '2026-10-24 21:59:59');
+        $this->createImportLog('start.xml', '2026-10-24 22:00:00');
+        $this->createImportLog('summer.xml', '2026-10-25 00:15:00');
+        $this->createImportLog('winter.xml', '2026-10-25 01:15:00');
+        $this->createImportLog('end.xml', '2026-10-25 22:59:59');
+        $this->createImportLog('after.xml', '2026-10-25 23:00:00');
+
+        $query = ['started_at' => '2026-10-25'];
+        $response = $this->runner->runAndGetResponse(new ServerRequest(
+            uri: '/energy/import-log?' . http_build_query($query),
+            queryParams: $query,
+        ));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('data-time-zone="Europe/Rome"', $html);
+        assertStringContainsString('25/10/2026 00:00:00', $html);
+        assertSame(2, substr_count($html, '25/10/2026 02:15:00'));
+        assertStringContainsString('25/10/2026 23:59:59', $html);
+        assertStringNotContainsString('before.xml', $html);
+        assertStringNotContainsString('after.xml', $html);
     }
 
     public function listAccessAloneDoesNotAllowViewingOfferDetails(): void
@@ -262,6 +302,21 @@ final class EnergyConsultationCest
         assertStringNotContainsString('/energy/offer/view/', $html);
         assertStringContainsString("/energy/inspection/view/$id?from=2001-02-01&amp;to=2001-02-02&amp;page=2", $html);
         assertStringContainsString('_return=%2Fenergy%2Finspection%3Fstatus%3Dchanged', $html);
+    }
+
+    private function createImportLog(string $fileName, string $startedAt, ?string $finishedAt = null): int
+    {
+        $db = $this->runner->getContainer()->get(ConnectionInterface::class);
+        $db->createCommand()->insert('{{%energy_import_log}}', [
+            'file_name' => $fileName,
+            'status' => ImportLogEntity::IMPORTED,
+            'started_at' => $startedAt,
+            'finished_at' => $finishedAt ?? $startedAt,
+            'created_at' => $startedAt,
+            'updated_at' => $finishedAt ?? $startedAt,
+        ])->execute();
+
+        return (int) $db->getLastInsertId();
     }
 
     private function createInspection(string $additionalFields = ''): int

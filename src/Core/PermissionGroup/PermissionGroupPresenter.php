@@ -4,8 +4,7 @@ declare(strict_types=1);
 
 namespace App\Core\PermissionGroup;
 
-use function date;
-use function strtotime;
+use App\Shared\Helpers\AppTime;
 
 final readonly class PermissionGroupPresenter
 {
@@ -32,12 +31,12 @@ final readonly class PermissionGroupPresenter
 
     public function createdAt(): string
     {
-        return $this->formatDate($this->get('created_at', $this->get('createdAt')));
+        return AppTime::formatLocal((string) $this->get('created_at', $this->get('createdAt')));
     }
 
     public function updatedAt(): string
     {
-        return $this->formatDate($this->get('updated_at', $this->get('updatedAt')));
+        return AppTime::formatLocal((string) $this->get('updated_at', $this->get('updatedAt')));
     }
 
     public function createdBy(): string
@@ -70,15 +69,6 @@ final readonly class PermissionGroupPresenter
         }
 
         return $this->data[$key] ?? $default;
-    }
-
-    private function formatDate(mixed $value): string
-    {
-        if ($value === null || $value === '') {
-            return '-';
-        }
-
-        return date('d/m/Y H:i', strtotime((string) $value));
     }
 
     private function userId(string $snakeKey, string $camelKey): string

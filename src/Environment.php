@@ -6,6 +6,7 @@ namespace App;
 
 use RuntimeException;
 
+use function date_default_timezone_set;
 use function in_array;
 use function sprintf;
 
@@ -25,6 +26,8 @@ final class Environment
 
     public static function prepare(): void
     {
+        // Stesso riferimento per HTTP, comandi console e test, anche con php.ini diversi.
+        date_default_timezone_set('UTC');
         self::setEnvironment();
         self::setBoolean('APP_C3', false);
         self::setBoolean('APP_DEBUG', false);

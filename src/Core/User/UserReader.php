@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Core\User;
 
+use App\Shared\Data\LocalDateFilter;
 use Yiisoft\Data\Db\QueryDataReader;
 use Yiisoft\Data\Reader\Filter\All;
 use Yiisoft\Data\Reader\Filter\AndX;
@@ -126,7 +127,7 @@ final readonly class UserReader
         }
 
         if (($filters['last_login_at'] ?? null) !== null) {
-            $items[] = new Like('last_login_at', (string) $filters['last_login_at']);
+            $items[] = LocalDateFilter::forUtcColumn('last_login_at', (string) $filters['last_login_at']);
         }
 
         return $items === [] ? new All() : new AndX(...$items);

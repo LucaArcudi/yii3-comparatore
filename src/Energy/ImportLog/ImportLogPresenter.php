@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Energy\ImportLog;
 
-use App\Energy\Catalog\CatalogPresenter;
+use App\Shared\Helpers\AppTime;
 use App\Shared\Helpers\Translate;
 use App\Shared\Widgets\Badge;
 
@@ -35,6 +35,11 @@ final readonly class ImportLogPresenter
         return Badge::render((string) (self::statuses()[$status] ?? $status), $tone);
     }
 
+    public function startedAt(): string
+    {
+        return AppTime::formatLocal((string) $this->data['started_at'], withSeconds: true, empty: '–');
+    }
+
     public function toDetailArray(): array
     {
         return [
@@ -43,8 +48,8 @@ final readonly class ImportLogPresenter
             'file_name' => $this->data['file_name'] ?? '–',
             'file_sha256' => $this->data['file_sha256'] ?? '–',
             'message' => $this->data['message'] ?? '–',
-            'started_at' => CatalogPresenter::date((string) $this->data['started_at'], true),
-            'finished_at' => CatalogPresenter::date((string) $this->data['finished_at'], true),
+            'started_at' => $this->startedAt(),
+            'finished_at' => AppTime::formatLocal((string) $this->data['finished_at'], withSeconds: true, empty: '–'),
         ];
     }
 }

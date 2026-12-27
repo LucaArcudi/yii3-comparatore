@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Core\Permission;
 
+use App\Shared\Data\LocalDateFilter;
 use Yiisoft\Data\Db\QueryDataReader;
 use Yiisoft\Data\Reader\Filter\All;
 use Yiisoft\Data\Reader\Filter\AndX;
@@ -134,7 +135,7 @@ final readonly class PermissionReader
         }
 
         if (($filters['created_at'] ?? null) !== null) {
-            $items[] = new Like('p.created_at', (string) $filters['created_at']);
+            $items[] = LocalDateFilter::forUtcColumn('p.created_at', (string) $filters['created_at']);
         }
 
         return $items === [] ? new All() : new AndX(...$items);
