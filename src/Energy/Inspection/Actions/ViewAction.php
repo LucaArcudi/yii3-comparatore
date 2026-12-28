@@ -9,10 +9,8 @@ use App\Energy\Inspection\ImpactSimulation;
 use App\Energy\Inspection\InspectionFilter;
 use App\Energy\Inspection\InspectionPolicy;
 use App\Energy\Inspection\InspectionReader;
-use App\Energy\Inspection\SimulationInput;
-use App\Energy\MarketPrice\MarketPricePolicy;
-use App\Energy\MarketPrice\MarketPriceReader;
 use App\Energy\Offer\OfferPolicy;
+use App\Energy\Offer\SimulationForm;
 use App\Shared\Services\WebActionService;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -30,8 +28,7 @@ final readonly class ViewAction
         private InspectionPolicy $policy,
         private OfferPolicy $offers,
         private CatalogReader $catalogs,
-        private MarketPricePolicy $marketPricePolicy,
-        private MarketPriceReader $marketPrices,
+        private SimulationForm $form,
         private WebActionService $webAction,
     ) {
         $this->viewRenderer = $viewRenderer->withViewPath('@src/Energy/Inspection/views');
@@ -41,7 +38,6 @@ final readonly class ViewAction
         ServerRequestInterface $request,
         #[RouteArgument('id')]
         int $id,
-        SimulationInput $input,
     ): ResponseInterface {
         if (!$this->policy->canView()) {
             return $this->webAction->forbidden();
@@ -58,27 +54,10 @@ final readonly class ViewAction
 
         /** @var ImpactSimulation|null $simulation */
         $simulation = $row['simulation'];
-        $history = null;
-        if ($simulation?->index?->allowsPunHistory() && $this->marketPricePolicy->canAccess()) {
-            $history = $this->marketPrices->punHistory();
-            $input->useHistory($history);
-        }
-        $errors = [];
-        $profile = $impact = null;
-        if ($simulation?->canCalculate() && $this->webAction->isPost($request)) {
-            $body = $request->getParsedBody();
-            $data = is_array($body) ? $body : [];
-            if (!$simulation->index?->allowsManualPrice()) {
-                unset($data['indexPrice']);
-            }
-            $validation = $input->fill($data)->validate();
-            if ($validation->isValid()) {
-                $profile = $input->toProfile();
-                $impact = $simulation->calculate($profile, $input->toIndexPrice());
-            } else {
-                $errors = $validation->getErrorMessagesIndexedByProperty();
-            }
-        }
+        $form = $this->form->prepare($request, $simulation?->index, comparison: true);
+        $impact = $simulation?->canCalculate() && $form['profile'] !== null
+            ? $simulation->calculate($form['profile'], $form['input']->toIndexPrice())
+            : null;
 
         $dates = ['from' => $filters['from'], 'to' => $filters['to']];
         $navigation = $this->webAction->viewNavigation('energy.inspection', $id, $request, '/energy/inspection?' . http_build_query($dates));
@@ -87,10 +66,7 @@ final readonly class ViewAction
             'row' => $row,
             'result' => $row['result'],
             'simulation' => $simulation,
-            'history' => $history,
-            'input' => $input,
-            'errors' => $errors,
-            'profile' => $profile,
+            ...$form,
             'impact' => $impact,
             'filters' => $filters,
             'gridUrlCreator' => $this->webAction->gridUrlCreator('energy/inspection/view', $dates, ['_return' => $navigation->backUrl]),

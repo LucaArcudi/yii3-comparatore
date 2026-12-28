@@ -8,7 +8,8 @@ use App\Energy\Inspection\ImpactPresenter;
 use App\Energy\Inspection\ImpactSimulation;
 use App\Energy\Inspection\InspectionComparator;
 use App\Energy\Inspection\InspectionResult;
-use App\Energy\Inspection\SimulationInput;
+use App\Energy\Offer\SimulationInput;
+use App\Energy\Offer\SimulationPresenter;
 use App\Tests\Support\Data\EnergyXml;
 use Brick\Math\BigDecimal;
 use Codeception\Test\Unit;
@@ -31,9 +32,9 @@ final class EnergySimulationTest extends Unit
         self::assertSame('70.048000', (string) $result->lines[0]->amount->difference());
         self::assertSame('56.436000', (string) $result->lines[1]->amount->difference());
         self::assertSame('47.580000', (string) $result->lines[2]->amount->difference());
-        self::assertSame('1.956,64 €', ImpactPresenter::money($result->total->before));
-        self::assertSame('2.130,70 €', ImpactPresenter::money($result->total->after));
-        self::assertSame('+174,06 €', ImpactPresenter::money($result->total->difference(), signed: true));
+        self::assertSame('1.956,64 €', SimulationPresenter::money($result->total->before));
+        self::assertSame('2.130,70 €', SimulationPresenter::money($result->total->after));
+        self::assertSame('+174,06 €', SimulationPresenter::money($result->total->difference(), signed: true));
         self::assertSame('14.51', (string) $result->total->monthlyDifference());
         self::assertSame('8.90', (string) $result->total->percentage());
         self::assertSame('10.00', (string) $result->energy->percentage());
@@ -48,8 +49,8 @@ final class EnergySimulationTest extends Unit
         $after = EnergyXml::tariff('01', $fee . EnergyXml::component('Prezzo', ['01' => '0.10']));
         $result = $this->compare($before, $after)->calculate($input->toProfile());
         self::assertSame('F0', $result->lines[0]->band);
-        self::assertSame('5,00 €', ImpactPresenter::money($result->total->before));
-        self::assertSame('-2,00 €', ImpactPresenter::money($result->total->difference(), signed: true));
+        self::assertSame('5,00 €', SimulationPresenter::money($result->total->before));
+        self::assertSame('-2,00 €', SimulationPresenter::money($result->total->difference(), signed: true));
         self::assertSame('-40,00%', ImpactPresenter::percent($result->total));
     }
 
@@ -73,7 +74,7 @@ final class EnergySimulationTest extends Unit
         $input = (new SimulationInput(new Validator()))->fill(['f1' => '0', 'f2' => '0', 'f3' => '0']);
         self::assertTrue($input->validate()->isValid());
         $result = $this->compare($old, $new)->calculate($input->toProfile());
-        self::assertSame('-12,00 €', ImpactPresenter::money($result->total->difference()));
+        self::assertSame('-12,00 €', SimulationPresenter::money($result->total->difference()));
         self::assertNull($result->energy->percentage());
     }
 
@@ -174,10 +175,10 @@ final class EnergySimulationTest extends Unit
         self::assertSame([null, 'Spread', 'Quota'], array_column($estimate->lines, 'component'));
         self::assertTrue($estimate->lines[0]->amount->before->isEqualTo(300));
         self::assertTrue($estimate->lines[0]->amount->difference()->isZero());
-        self::assertSame('326,40 €', ImpactPresenter::money($estimate->energy->before));
-        self::assertSame('335,40 €', ImpactPresenter::money($estimate->energy->after));
-        self::assertSame('422,40 €', ImpactPresenter::money($estimate->total->before));
-        self::assertSame('443,40 €', ImpactPresenter::money($estimate->total->after));
+        self::assertSame('326,40 €', SimulationPresenter::money($estimate->energy->before));
+        self::assertSame('335,40 €', SimulationPresenter::money($estimate->energy->after));
+        self::assertSame('422,40 €', SimulationPresenter::money($estimate->total->before));
+        self::assertSame('443,40 €', SimulationPresenter::money($estimate->total->after));
         self::assertTrue($estimate->total->difference()->isEqualTo($result->total->difference()));
         self::assertSame('4.97', (string) $estimate->total->percentage());
 

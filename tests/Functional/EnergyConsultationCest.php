@@ -238,6 +238,161 @@ final class EnergyConsultationCest
         assertStringContainsString('href="/energy/offer?code=TEST-HISTORY"', $html);
     }
 
+    public function offerFormPinsTheVersionAndDoesNotEstimateOnOpening(): void
+    {
+        $this->login('ADMIN');
+        [$id, $versions] = $this->createVersions([EnergyXml::tariff('01', EnergyXml::component('Energia', ['01' => '0.2']))]);
+        $query = ['_return' => '/energy/offer?code=0001-D1&page=2'];
+        $request = new ServerRequest(uri: "/energy/offer/view/$id?" . http_build_query($query), queryParams: $query);
+        $response = $this->runner->runAndGetResponse($request);
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Simulazione economica', $html);
+        assertStringContainsString('Stima spesa', $html);
+        assertStringContainsString('href="#simulation"', $html);
+        assertStringContainsString('name="_csrf"', $html);
+        assertStringContainsString('name="f1" value="4000"', $html);
+        assertStringContainsString("version=$versions[0]#simulation\" method=\"post\"", $html);
+        assertStringNotContainsString('name="indexPrice"', $html);
+        assertStringNotContainsString('Spesa annua stimata', $html);
+        assertSame(2, substr_count($html, 'app-admin-grid__table'));
+    }
+
+    public function offerEstimateUsesTheSelectedVersionAndKeepsNavigation(): void
+    {
+        $this->login('ADMIN');
+        $fee = EnergyXml::component('Canone &lt;annuo&gt;', ['' => '96'], '01');
+        [$id, $versions] = $this->createVersions([
+            EnergyXml::tariff('01', EnergyXml::component('Energia', ['01' => '0.15']) . $fee),
+            EnergyXml::tariff('01', EnergyXml::component('Energia', ['01' => '0.25'])),
+        ]);
+        $query = ['version' => (string) $versions[0], 'prices_page' => '1', 'history_page' => '1', '_return' => '/energy/offer?sort=name&page=2'];
+        $request = $this->post("/energy/offer/view/$id", $query, ['f1' => '1200,5', 'f2' => '899.5', 'f3' => '900', 'indexPrice' => '0.5']);
+        $response = $this->runner->runAndGetResponse($request);
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Spesa annua stimata', $html);
+        assertStringContainsString('546,00 €', $html);
+        assertStringContainsString('Spesa media mensile', $html);
+        assertStringContainsString('45,50 €', $html);
+        assertStringContainsString('450,00 €', $html);
+        assertStringContainsString('96,00 €', $html);
+        assertStringContainsString('Canone &lt;annuo&gt;', $html);
+        assertStringNotContainsString('Canone <annuo>', $html);
+        assertStringContainsString("version=$versions[0]&amp;prices_page=1&amp;history_page=1#simulation", $html);
+        assertStringContainsString('href="/energy/offer?sort=name&amp;page=2"', $html);
+        assertStringNotContainsString('f1=1200', $html);
+        assertStringNotContainsString('Differenza annua', $html);
+        assertSame(3, substr_count($html, 'app-admin-grid__table'));
+    }
+
+    public function singleOfferAppliesTheHistoricalPunOnceAndIgnoresPostedPrices(): void
+    {
+        $this->login('ADMIN');
+        $this->importPun();
+        $request = $this->indexedOfferRequest(['indexMode' => 'year', 'indexPrice' => '1', 'indexFrom' => '2024-11']);
+        $response = $this->runner->runAndGetResponse($request);
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Portale Offerte · 12/2023 – 11/2024 · PUN storico 0,100 €/kWh', $html);
+        assertStringContainsString('422,40 €', $html);
+        assertStringContainsString('35,20 €', $html);
+        assertStringContainsString('300,000 €', $html);
+        assertStringContainsString('26,400 €', $html);
+        assertStringContainsString('Periodo personalizzato', $html);
+        assertStringContainsString('Valore manuale', $html);
+        assertStringNotContainsString('Solo variazioni', $html);
+        assertStringNotContainsString('indexPrice=', $html);
+    }
+
+    public function offerPermissionsAloneAllowAManualEstimate(): void
+    {
+        $this->importPun();
+        $this->loginForOffersOnly();
+        $response = $this->runner->runAndGetResponse($this->indexedOfferRequest(['indexPrice' => '0,100']));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Indice ipotizzato 0,100 €/kWh', $html);
+        assertStringContainsString('422,40 €', $html);
+        assertStringNotContainsString('name="indexMode"', $html);
+        assertStringNotContainsString('href="/energy/market-price"', $html);
+        assertStringNotContainsString('href="/energy/inspection"', $html);
+    }
+
+    public function offerPermissionsAloneCannotReadHistoricalPricesByPost(): void
+    {
+        $this->importPun();
+        $this->loginForOffersOnly();
+        $response = $this->runner->runAndGetResponse($this->indexedOfferRequest(['indexMode' => 'latest']));
+        $html = (string) $response->getBody();
+        assertStringContainsString('Il periodo PUN deve includere', $html);
+        assertStringNotContainsString('0,210 €/kWh', $html);
+        assertStringNotContainsString('Spesa annua stimata', $html);
+    }
+
+    public function singleOfferCannotPresentTheSpreadAsTheFullEnergyPrice(): void
+    {
+        $this->login('ADMIN');
+        $response = $this->runner->runAndGetResponse($this->indexedOfferRequest(['indexPrice' => '']));
+        $html = (string) $response->getBody();
+        assertStringContainsString('Inserisci il valore dell’indice', $html);
+        assertStringContainsString('Lo storico mensile del PUN non è ancora disponibile.', $html);
+        assertStringNotContainsString('Spesa annua stimata', $html);
+        assertStringNotContainsString('122,40 €', $html);
+    }
+
+    public function invalidConsumptionOnTheOfferPageKeepsTheValuesAndHidesTotals(): void
+    {
+        $this->login('ADMIN');
+        $request = $this->indexedOfferRequest(['f1' => '22,4', 'f2' => '-1', 'indexPrice' => '0.1']);
+        $html = (string) $this->runner->runAndGetResponse($request)->getBody();
+        assertStringContainsString('22,4', $html);
+        assertStringContainsString('Usa un valore positivo', $html);
+        assertStringNotContainsString('Costi annui per componente', $html);
+    }
+
+    public function offerEstimateExplainsExcludedComponents(): void
+    {
+        $this->login('ADMIN');
+        $parts = EnergyXml::component('Luce', ['01' => '0.2'])
+            . EnergyXml::component('Prezzo &lt;speciale&gt;', ['01' => '0.8'], extra: '<CONSUMO_DA>100</CONSUMO_DA>');
+        [$id] = $this->createVersions([EnergyXml::tariff('01', $parts)]);
+        $request = $this->post("/energy/offer/view/$id", [], ['f1' => '100', 'f2' => '0', 'f3' => '0']);
+        $html = (string) $this->runner->runAndGetResponse($request)->getBody();
+        assertStringContainsString('Stima parziale', $html);
+        assertStringContainsString('Prezzo &lt;speciale&gt; · Prezzo legato a scaglioni di consumo.', $html);
+        assertStringContainsString('20,00 €', $html);
+        assertStringNotContainsString('Prezzo <speciale>', $html);
+    }
+
+    public function unsupportedSingleOfferShowsTheReasonWithoutAForm(): void
+    {
+        $this->login('ADMIN');
+        $parts = EnergyXml::component('Quota', ['' => '96'], '01')
+            . EnergyXml::component('Prezzo', ['01' => '0.8'], extra: '<CONSUMO_DA>100</CONSUMO_DA>');
+        [$id] = $this->createVersions([EnergyXml::tariff('01', $parts)]);
+        $request = $this->post("/energy/offer/view/$id", [], ['f1' => '100', 'f2' => '0', 'f3' => '0']);
+        $html = (string) $this->runner->runAndGetResponse($request)->getBody();
+        assertStringContainsString('Non calcolabile', $html);
+        assertStringContainsString('Sono disponibili solo quote fisse', $html);
+        assertStringNotContainsString('name="f1"', $html);
+        assertStringNotContainsString('Spesa annua stimata', $html);
+    }
+
+    public function offerPostRequiresTheOfferDetailPermission(): void
+    {
+        $this->loginForInspectionOnly();
+        $request = $this->indexedOfferRequest(['indexPrice' => '0.1']);
+        assertSame(403, $this->runner->runAndGetResponse($request)->getStatusCode());
+    }
+
+    public function offerPostRejectsInvalidCsrfTokens(): void
+    {
+        $this->login('ADMIN');
+        $request = $this->indexedOfferRequest(['indexPrice' => '0.1', '_csrf' => '']);
+        assertSame(422, $this->runner->runAndGetResponse($request)->getStatusCode());
+    }
+
     public function inspectionRequiresSpecificAccess(): void
     {
         $this->login();
@@ -677,10 +832,45 @@ final class EnergyConsultationCest
     /** @param list<string> $versions */
     private function requestForVersions(array $versions, ?array $values): ServerRequest
     {
+        [$id] = $this->createVersions($versions);
+        $query = ['from' => '2001-02-01', 'to' => '2001-02-02', '_return' => '/energy/inspection?status=price&page=2'];
+        $path = "/energy/inspection/view/$id";
+        return $values === null
+            ? new ServerRequest(uri: $path . '?' . http_build_query($query), queryParams: $query)
+            : $this->post($path, $query, $values);
+    }
+
+    private function loginForOffersOnly(): void
+    {
+        $container = $this->runner->getContainer();
+        $permissions = $container->get(ConnectionInterface::class)->createCommand(
+            "SELECT id FROM core_permission WHERE code IN ('ENERGY_OFFER_ACCESS', 'ENERGY_OFFER_VIEW_ALL')",
+        )->queryColumn();
+        $container->get(RoleRepository::class)->createWithPermissions(
+            new RoleEntity(name: 'Test offers only', code: 'TEST_OFFERS_ONLY'),
+            array_map('intval', $permissions),
+        );
+        $this->login('TEST_OFFERS_ONLY');
+    }
+
+    private function indexedOfferRequest(array $values): ServerRequest
+    {
+        $parts = EnergyXml::component('Spread', ['01' => '0.0088']) . EnergyXml::component('Quota', ['' => '96'], '01');
+        [$id] = $this->createVersions([EnergyXml::indexed('01', $parts)]);
+        return $this->post("/energy/offer/view/$id", [], $values + ['f1' => '1000', 'f2' => '1200', 'f3' => '800']);
+    }
+
+    /**
+     * @param list<string> $versions
+     * @return array{int, list<int>}
+     */
+    private function createVersions(array $versions): array
+    {
         $container = $this->runner->getContainer();
         $offers = $container->get(OfferRepository::class);
         $catalogs = $container->get(CatalogRepository::class);
         $id = $offers->create(new OfferEntity('0001-D1'));
+        $versionIds = [];
         foreach ($versions as $index => $xml) {
             $day = $index + 1;
             $catalog = $catalogs->create(new CatalogEntity("2001-02-0$day", "$day.xml", str_repeat((string) $day, 64)));
@@ -691,14 +881,16 @@ final class EnergyConsultationCest
             }
             $offers->createVersion($version);
             $previous = $version->id;
+            $versionIds[] = $previous;
         }
 
-        $query = ['from' => '2001-02-01', 'to' => '2001-02-02', '_return' => '/energy/inspection?status=price&page=2'];
-        $uri = "/energy/inspection/view/$id?" . http_build_query($query);
-        if ($values === null) {
-            return new ServerRequest(uri: $uri, queryParams: $query);
-        }
+        return [$id, $versionIds];
+    }
 
+    private function post(string $path, array $query, array $values): ServerRequest
+    {
+        $container = $this->runner->getContainer();
+        $uri = $query === [] ? $path : $path . '?' . http_build_query($query);
         // Il runner può avere già aperto una sessione PHP esterna a questa richiesta.
         $session = $container->get(SessionInterface::class);
         $session->close();

@@ -197,24 +197,60 @@ Il comando di importazione e la sua pianificazione rimangono invariati.
 
 ## Simulazione economica
 
+### Stima di una singola offerta
+
+Apri **Energy → Offerte**, scegli l’offerta e premi **Simulazione economica**
+in alto nella scheda. Basta un solo catalogo. Per usare condizioni precedenti
+apri prima la versione desiderata in **Storico versioni**. Il modulo mantiene
+la versione visualizzata anche se nel frattempo viene importato un altro catalogo.
+
+Inserisci i kWh annui in F1, F2 e F3 e premi **Stima spesa**. Il riepilogo
+mostra il costo annuo delle voci incluse e la media mensile, ottenuta dividendo
+il costo annuo per 12 prima dell’arrotondamento ai centesimi. La griglia riporta
+prezzo unitario, consumo e costo annuo per ciascuna voce e fascia.
+
+- A **prezzo fisso** vengono considerate tutte le componenti supportate della
+  versione, anche se mancano in altre edizioni.
+- Per un’offerta **indicizzata** occorre un valore dell’indice. Scegli il
+  [PUN storico](#offerte-indicizzate) quando disponibile oppure inserisci
+  un valore in €/kWh. Zero è una scelta esplicita. Il campo vuoto non produce
+  una stima. Con un coefficiente diverso da 1 la spesa resta non calcolabile.
+- Se una voce è esclusa, la scheda ne spiega il motivo. Se restano solo quote
+  fisse, manca il prezzo a consumo necessario per stimare la spesa.
+
+Ad esempio, per 3.000 kWh annui a 0,150 €/kWh e un canone annuo di 96 €,
+la stima è **546 € all’anno**, in media **45,50 € al mese**. Sono esclusi
+dispacciamento, perdite e costi di rete, imposte e altri oneri di bolletta.
+
+Servono `ENERGY_OFFER_ACCESS` e `ENERGY_OFFER_VIEW_ALL`. Il PUN storico
+richiede anche `ENERGY_MARKET_PRICE_ACCESS`. Per simulare una singola offerta
+bastano i dati già importati e i permessi indicati.
+
+### Confronto tra due edizioni
+
 Nel dettaglio di **Confronto offerte**, se lo stesso codice compare in entrambe
 le edizioni, puoi stimare quanto cambia la spesa annua applicando le due
 versioni allo stesso profilo. Le date selezionano le condizioni da simulare.
 La distanza tra i cataloghi non cambia il periodo di calcolo.
 
-Inserisci i kWh annui in F1, F2 e F3 e premi **Calcola impatto**. I tre valori
-di esempio sono modificabili. Compila tutte le fasce, anche quelle a zero.
-Usa fino a 9 cifre intere e 3 decimali, con virgola o punto e senza separatori
-delle migliaia. Il modulo invia i dati in POST. Profilo, eventuale valore
-dell’indice e risultato restano fuori dall’URL e non vengono salvati.
-Il dettaglio mantiene i permessi
+Inserisci i kWh annui in F1, F2 e F3 e premi **Calcola impatto**.
+Il dettaglio del confronto mantiene i permessi
 `ENERGY_INSPECTION_ACCESS` e `ENERGY_INSPECTION_VIEW_ALL`.
 
 La simulazione usa i frammenti XML delle due versioni già importate, incluse
 le voci invariate. Confronta due prezzi fissi oppure due versioni indicizzate
 con le stesse regole. Abbina le componenti per nome, tipologia e macroarea
-e verifica che le fasce e le unità coincidano. Ogni prezzo in €/kWh si
-applica ai consumi indicati in tabella.
+e verifica che le fasce e le unità coincidano. Le voci presenti in una
+sola versione sono escluse dal confronto.
+
+### Profilo e regole comuni
+
+In entrambe le schermate i tre valori di esempio sono modificabili.
+Compila tutte le fasce, anche quelle a zero. Usa fino a 9 cifre intere e
+3 decimali, con virgola o punto e senza separatori delle migliaia.
+Il modulo invia i dati in POST. Profilo, eventuale valore dell’indice e
+risultato restano fuori dall’URL e non vengono salvati. Ogni prezzo in
+€/kWh si applica ai consumi indicati in tabella.
 
 | Tipo di prezzo | Fasce XML | Consumo applicato |
 |---|---|---|
@@ -225,24 +261,23 @@ applica ai consumi indicati in tabella.
 Una quota in €/anno senza fasce si somma una sola volta, anche con consumi
 nulli. La griglia mostra il dettaglio per componente e fascia. Il calcolo usa
 decimali esatti con `brick/math` e arrotonda ai centesimi solo nel riepilogo.
-La differenza annua è il secondo costo meno il primo. La media mensile divide
+Nel confronto la differenza annua è il secondo costo meno il primo. La media mensile divide
 questa differenza per 12. Quando si possono stimare entrambi i costi, la
 variazione percentuale usa come base il primo e mostra un trattino se è zero.
 
 - **Calcolabile** indica che le componenti previste dalla simulazione sono
-  confrontabili. La stima esclude imposte, costi di rete e altri oneri di bolletta.
+  utilizzabili. La stima esclude imposte, costi di rete e altri oneri di bolletta.
 - **Differenza calcolabile** indica che si può isolare la variazione dello
   spread e delle quote fisse a parità di indice.
-- **Parzialmente calcolabile** mostra l’impatto delle sole voci confrontabili
+- **Parzialmente calcolabile** mostra l’importo delle sole voci utilizzabili
   e spiega le esclusioni. Per esempio, un canone invariato può dare una
   differenza nulla anche quando cambia un prezzo a scaglioni escluso.
-- **Non calcolabile** indica che mancano voci confrontabili o che le regole
-  di prezzo sono incompatibili. Il dettaglio spiega perché e conserva la
-  griglia delle variazioni rilevate.
+- **Non calcolabile** indica che mancano voci utilizzabili o che le regole
+  di prezzo sono incompatibili. Il dettaglio ne spiega il motivo.
 
 Restano fuori dal calcolo sconti, scaglioni, intervalli di prezzo con limiti
 temporali, fasce peak/off-peak, quote legate alla potenza, dispacciamento,
-componenti regolate e voci ambigue o presenti in una sola versione.
+componenti regolate e voci ambigue.
 
 ### Esempio con AGN PIVA FIX
 
@@ -262,6 +297,7 @@ differenza tra i due spread in €/kWh per i kWh annui. Al risultato aggiunge la
 differenza tra le quote fisse annue confrontabili.
 
 Con lo [storico PUN](#storico-pun) disponibile, scegli la modalità di calcolo.
+Le prime quattro modalità valgono anche per la singola offerta.
 
 | Modalità | Valore applicato a entrambe le versioni |
 |---|---|
@@ -269,13 +305,14 @@ Con lo [storico PUN](#storico-pun) disponibile, scegli la modalità di calcolo.
 | Ultimo mese | Ultimo PUN mensile importato. Predefinita se non ci sono dodici mesi consecutivi. |
 | Periodo personalizzato | Media dei mesi tra i due estremi inclusi. Un solo mese è valido. Un intervallo invertito o incompleto è rifiutato. |
 | Valore manuale | Valore annuo ipotizzato per il PUN o per l'indice previsto dal contratto. |
-| Solo variazioni | Differenze di spread e quote fisse in euro, senza totali o percentuali. |
+| Solo variazioni | Disponibile solo in **Confronto offerte**. Mostra le differenze di spread e quote fisse in euro, senza totali o percentuali. |
 
 Il simulatore propone lo storico per i codici XML `01` e `12` osservati nei
 cataloghi, con `ALTRO` vuoto, `PUN` o `PUN INDEX GME`. È una scelta prudenziale
 per la simulazione. Per gli altri indici, senza il permesso dello storico
-o prima del primo import, resta il campo facoltativo **PUN / indice (€/kWh)**.
-Lascialo vuoto per il confronto delle sole variazioni.
+o prima del primo import, resta il campo **PUN / indice (€/kWh)**.
+È obbligatorio per la singola offerta. Nel confronto puoi lasciarlo vuoto
+per vedere le sole variazioni.
 
 La media aritmetica attribuisce lo stesso peso a ciascun mese. Gli importi
 sono calcolati moltiplicando la frazione per i kWh prima dell'arrotondamento.
@@ -391,7 +428,7 @@ Gli altri controlli restano attivi.
 
 `make test` avvia MySQL in uno stack isolato, applica le migrazioni ed esegue
 i test con cataloghi sintetici, senza richieste al portale. Per eseguire solo
-le verifiche del lettore e quelle sulla persistenza usa i due comandi seguenti.
+le verifiche del lettore e quelle sulla persistenza usa i comandi seguenti.
 
 ```bash
 make test Unit EnergyCatalogTest
@@ -401,7 +438,8 @@ make test Unit EnergyImportSqlTest
 
 Per verificare la classificazione, le fasce e la precisione degli importi
 esegui `make test Unit EnergyInspectionTest`. Per il profilo di consumo e i
-calcoli esegui `make test Unit EnergySimulationTest`. Per le griglie, i filtri,
+calcoli esegui `make test Unit EnergyOfferSimulationTest` per la singola
+offerta e `make test Unit EnergySimulationTest` per il confronto. Per le griglie, i filtri,
 il modulo di simulazione e i permessi esegui
 `make test Unit EnergyConsultationTest` e `make test Functional EnergyConsultationCest`.
 Le prove funzionali usano ruoli e dati temporanei in transazione.

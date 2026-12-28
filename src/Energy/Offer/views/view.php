@@ -11,6 +11,7 @@ use App\Shared\Widgets\Crud\CrudActions;
 use App\Shared\Widgets\DataView\Detail;
 use App\Shared\Widgets\DataView\Grid;
 use Yiisoft\Data\Db\QueryDataReader;
+use Yiisoft\Html\Html;
 use Yiisoft\Yii\DataView\DetailView\DataField;
 use Yiisoft\Yii\DataView\GridView\Column\DataColumn;
 use Yiisoft\View\WebView;
@@ -34,7 +35,9 @@ $this->setParameter('breadcrumbs', [
     ['label' => Translate::t('Offerte'), 'url' => '/energy/offer'],
     ['label' => $title],
 ]);
-$this->setParameter('pageActions', BackButton::render($backUrl));
+$actions = BackButton::render($backUrl);
+$actions .= Html::a(Translate::t('Simulazione economica'), '#simulation', ['class' => 'btn btn-primary']);
+$this->setParameter('pageActions', (string) Html::div($actions, ['class' => 'app-page-actions'])->encode(false));
 
 echo Detail::render(
     title: Translate::t('Condizioni dell’offerta · Versione del {date}', ['date' => $data['observed_from']]),
@@ -54,6 +57,8 @@ echo Detail::render(
         new DataField('observed_until', label: Translate::t('Fine osservazione (esclusa)')),
     ],
 );
+
+require __DIR__ . '/simulation.php';
 
 // Ogni griglia mantiene la pagina dell'altra e la versione selezionata.
 $pageUrl = static fn(string $grid): Closure => static fn(array $arguments, array $query): string =>

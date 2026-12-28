@@ -2,10 +2,9 @@
 
 declare(strict_types=1);
 
-namespace App\Energy\Inspection;
+namespace App\Energy\Offer;
 
 use App\Energy\MarketPrice\PunHistory;
-use App\Energy\Offer\ConsumptionProfile;
 use App\Shared\Helpers\Translate;
 use Brick\Math\BigDecimal;
 use Brick\Math\BigRational;
@@ -31,7 +30,14 @@ final class SimulationInput implements RulesProviderInterface
     public string $indexTo = '';
     private ?PunHistory $history = null;
 
-    public function __construct(private readonly ValidatorInterface $validator) {}
+    public function __construct(
+        private readonly ValidatorInterface $validator,
+        private readonly bool $requireIndexPrice = false,
+    ) {
+        if ($requireIndexPrice) {
+            $this->indexMode = 'manual';
+        }
+    }
 
     public function useHistory(PunHistory $history): void
     {
@@ -50,7 +56,8 @@ final class SimulationInput implements RulesProviderInterface
             $this->{$field} = is_string($value) ? trim($value) : '';
         }
         $price = array_key_exists('indexPrice', $data) ? $data['indexPrice'] : '';
-        $mode = array_key_exists('indexMode', $data) ? $data['indexMode'] : ($price === '' ? 'difference' : 'manual');
+        $defaultMode = $this->requireIndexPrice || $price !== '' ? 'manual' : 'difference';
+        $mode = array_key_exists('indexMode', $data) ? $data['indexMode'] : $defaultMode;
         $this->indexMode = is_string($mode) ? $mode : '';
         $this->indexPrice = '';
         if ($this->indexMode === 'manual') {
@@ -78,18 +85,30 @@ final class SimulationInput implements RulesProviderInterface
                 skipOnError: true,
             ),
         ]);
+        $modes = ['manual', 'year', 'latest', 'period'];
+        if (!$this->requireIndexPrice) {
+            $modes[] = 'difference';
+        }
         $rules['indexMode'] = [new In(
-            ['difference', 'manual', 'year', 'latest', 'period'],
+            $modes,
             strict: true,
             message: Translate::t('Seleziona una modalità di calcolo valida.'),
         )];
         $message = Translate::t('Inserisci un valore in €/kWh da 0 a meno di 10, con al massimo 12 decimali.');
-        $rules['indexPrice'] = [new Regex(
+        $rules['indexPrice'] = [];
+        if ($this->requireIndexPrice || $this->history?->latestMonth() !== null) {
+            $rules['indexPrice'][] = new Required(
+                message: Translate::t('Inserisci il valore dell’indice per stimare la spesa.'),
+                when: fn(): bool => $this->indexMode === 'manual',
+            );
+        }
+        $rules['indexPrice'][] = new Regex(
             pattern: '/^' . self::INDEX_PATTERN . '$/D',
             incorrectInputMessage: $message,
             message: $message,
-            skipOnEmpty: fn(mixed $value): bool => $value === '' && ($this->indexMode !== 'manual' || $this->history?->latestMonth() === null),
-        )];
+            skipOnEmpty: static fn(mixed $value): bool => $value === '',
+            skipOnError: true,
+        );
 
         return $rules;
     }
