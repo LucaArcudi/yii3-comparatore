@@ -239,8 +239,9 @@ record di cui è owner; lo scope viene applicato a livello di query dal Reader.
 
 I moduli in `src/<Modulo>/` comprendono `Core` (User, Role, Permission,
 PermissionGroup, Notification, Log e i domini web Home/Error/NotFound/Language),
-`Mes` (Task) ed `Energy` (Catalog, Offer, Inspection, ImportLog). Per il comando
-`energy:import`, le griglie e i permessi vedi la [guida Energy](energy-import.md). Le
+`Mes` (Task) ed `Energy` (Catalog, Offer, Inspection, MarketPrice, ImportLog).
+Per i comandi `energy:import` ed `energy:import-pun`, le griglie, la simulazione
+e i permessi vedi la [guida Energy](energy-import.md). Le
 action CRUD seguono lo stesso schema:
 policy check → hydration dell'Input → validazione → Repository → flash +
 redirect, con audit log automatico; `WebActionService`

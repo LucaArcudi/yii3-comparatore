@@ -8,12 +8,16 @@ use App\Shared\Data\BaseEntity;
 
 final class ImportLogEntity extends BaseEntity
 {
+    public const CATALOG = 'catalog';
+    public const PUN = 'pun';
+
     public const RUNNING = 'running';
     public const IMPORTED = 'imported';
     public const SKIPPED = 'skipped';
     public const FAILED = 'failed';
 
     public ?int $id = null;
+    public string $importType = self::CATALOG;
     public ?int $catalogId = null;
     public ?string $fileName = null;
     public ?string $fileSha256 = null;

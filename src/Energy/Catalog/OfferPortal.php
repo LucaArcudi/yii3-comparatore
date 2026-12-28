@@ -14,6 +14,33 @@ final class OfferPortal
     private const PAGE = self::BASE_URL . '/it/open-data.page';
     private const DIRECTORY = self::BASE_URL . '/resources/opendata/csv/offerteML/';
 
+    /** @return array{string, string} Nome del file e contenuto del CSV degli indici. */
+    public function historicalPrices(): array
+    {
+        $file = $this->historicalPricesFile($this->request(self::PAGE));
+
+        return [$file, $this->request(self::BASE_URL . '/resources/cms/documents/' . $file)];
+    }
+
+    public function historicalPricesFile(string $html): string
+    {
+        // Il nome del CSV cambia a ogni pubblicazione. Il download resta sul dominio del portale.
+        preg_match_all('~<a\b([^>]*)>(.*?)</a>~is', $html, $links, PREG_SET_ORDER);
+        $files = [];
+        foreach ($links as $link) {
+            $label = trim(strip_tags($link[2]));
+            if (preg_match('~^Prezzi\s+storici\s*\(csv\)$~iD', $label)
+                && preg_match('~\bhref\s*=\s*["\'](?:https://www\.ilportaleofferte\.it)?/portaleOfferte/resources/cms/documents/([a-z0-9_-]+\.csv)["\']~i', $link[1], $match)) {
+                $files[$match[1]] = true;
+            }
+        }
+        if (count($files) !== 1) {
+            throw new DomainException('Link al CSV dei prezzi storici assente o ambiguo sul Portale Offerte.');
+        }
+
+        return array_key_first($files);
+    }
+
     /** @return list<CatalogInput> */
     public function pending(?string $lastDate): array
     {

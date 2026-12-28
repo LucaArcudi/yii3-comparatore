@@ -10,6 +10,8 @@ use App\Energy\Inspection\InspectionFilter;
 use App\Energy\Inspection\InspectionPolicy;
 use App\Energy\Inspection\InspectionReader;
 use App\Energy\Inspection\SimulationInput;
+use App\Energy\MarketPrice\MarketPricePolicy;
+use App\Energy\MarketPrice\MarketPriceReader;
 use App\Energy\Offer\OfferPolicy;
 use App\Shared\Services\WebActionService;
 use Psr\Http\Message\ResponseInterface;
@@ -28,6 +30,8 @@ final readonly class ViewAction
         private InspectionPolicy $policy,
         private OfferPolicy $offers,
         private CatalogReader $catalogs,
+        private MarketPricePolicy $marketPricePolicy,
+        private MarketPriceReader $marketPrices,
         private WebActionService $webAction,
     ) {
         $this->viewRenderer = $viewRenderer->withViewPath('@src/Energy/Inspection/views');
@@ -54,14 +58,23 @@ final readonly class ViewAction
 
         /** @var ImpactSimulation|null $simulation */
         $simulation = $row['simulation'];
+        $history = null;
+        if ($simulation?->index?->allowsPunHistory() && $this->marketPricePolicy->canAccess()) {
+            $history = $this->marketPrices->punHistory();
+            $input->useHistory($history);
+        }
         $errors = [];
         $profile = $impact = null;
         if ($simulation?->canCalculate() && $this->webAction->isPost($request)) {
             $body = $request->getParsedBody();
-            $validation = $input->fill(is_array($body) ? $body : [])->validate();
+            $data = is_array($body) ? $body : [];
+            if (!$simulation->index?->allowsManualPrice()) {
+                unset($data['indexPrice']);
+            }
+            $validation = $input->fill($data)->validate();
             if ($validation->isValid()) {
                 $profile = $input->toProfile();
-                $impact = $simulation->calculate($profile);
+                $impact = $simulation->calculate($profile, $input->toIndexPrice());
             } else {
                 $errors = $validation->getErrorMessagesIndexedByProperty();
             }
@@ -74,6 +87,7 @@ final readonly class ViewAction
             'row' => $row,
             'result' => $row['result'],
             'simulation' => $simulation,
+            'history' => $history,
             'input' => $input,
             'errors' => $errors,
             'profile' => $profile,

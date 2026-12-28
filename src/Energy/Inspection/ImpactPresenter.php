@@ -8,15 +8,17 @@ use App\Energy\Offer\OfferComponent;
 use App\Shared\Helpers\Translate;
 use App\Shared\Widgets\Badge;
 use Brick\Math\BigDecimal;
+use Brick\Math\BigRational;
 use Brick\Math\RoundingMode;
 
 final class ImpactPresenter
 {
-    public static function badge(ImpactSimulation $simulation): string
+    public static function badge(ImpactSimulation $simulation, bool $differenceOnly): string
     {
         return match (true) {
             !$simulation->canCalculate() => Badge::render(Translate::t('Non calcolabile'), 'secondary'),
             $simulation->exclusions !== [] => Badge::render(Translate::t('Parzialmente calcolabile'), 'warning'),
+            $differenceOnly => Badge::render(Translate::t('Differenza calcolabile'), 'info'),
             default => Badge::render(Translate::t('Calcolabile'), 'success'),
         };
     }
@@ -25,7 +27,14 @@ final class ImpactPresenter
     {
         $message = match ($reason) {
             'code' => Translate::t('I codici offerta sono diversi.'),
-            'variable' => Translate::t('La simulazione richiede due versioni a prezzo fisso senza riferimenti a indici.'),
+            'variable' => Translate::t('Le due versioni devono essere entrambe a prezzo fisso o entrambe indicizzate. Le formule miste sono escluse.'),
+            'price_type' => Translate::t('La componente richiede un tipo di prezzo non supportato.'),
+            'index_invalid' => Translate::t('Serve un solo indice di riferimento con dati validi per ciascuna versione.'),
+            'index_changed' => Translate::t('È cambiato l’indice di riferimento o la sua definizione.'),
+            'coefficient' => Translate::t('È cambiato il coefficiente applicato all’indice.'),
+            'index_bands' => Translate::t('Le regole di applicazione del prezzo indicizzato mancano o sono cambiate.'),
+            'spread' => Translate::t('Serve uno spread univoco in €/kWh abbinabile nelle due versioni.'),
+            'other_charge' => Translate::t('Voce diversa dallo spread e dalle quote fisse annue.'),
             'unmatched' => Translate::t('Componente presente in una sola versione.'),
             'duplicate' => Translate::t('Componente o dati del prezzo ripetuti.'),
             'invalid' => Translate::t('Dati del prezzo mancanti o non validi.'),
@@ -41,6 +50,33 @@ final class ImpactPresenter
         };
 
         return $component === '' ? $message : $component . ' · ' . $message;
+    }
+
+    /** @return array<string, string> */
+    public static function summary(ImpactResult $impact, string $from, string $to, bool $differenceOnly): array
+    {
+        $total = $impact->total;
+        $differences = [
+            Translate::t('Differenza annua') => self::money($total->difference(), signed: true),
+            Translate::t('Differenza media mensile') => self::money($total->monthlyDifference(), signed: true),
+        ];
+        if ($differenceOnly) {
+            // Senza una quotazione dell’indice la spesa di partenza è sconosciuta.
+            if ($impact->energy !== null) {
+                $differences[Translate::t('Variazione dello spread')] = self::money($impact->energy->difference(), signed: true);
+            }
+            if ($impact->annualCharges !== null) {
+                $differences[Translate::t('Variazione delle quote fisse')] = self::money($impact->annualCharges->difference(), signed: true);
+            }
+            return $differences;
+        }
+
+        return [
+            $from => self::money($total->before),
+            $to => self::money($total->after),
+            ...$differences,
+            Translate::t('Variazione sulle voci incluse') => self::percent($total),
+        ];
     }
 
     public static function band(string $band): string
@@ -69,6 +105,12 @@ final class ImpactPresenter
     public static function consumption(BigDecimal $value): string
     {
         return self::number($value->strippedOfTrailingZeros()) . ' kWh';
+    }
+
+    public static function indexPrice(BigDecimal|BigRational $value): string
+    {
+        $price = $value->toScale(12, RoundingMode::HalfUp)->strippedOfTrailingZeros();
+        return self::number($price, minimum: 3) . ' €/kWh';
     }
 
     private static function number(BigDecimal $value, bool $signed = false, int $minimum = 0): string

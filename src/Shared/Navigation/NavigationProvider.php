@@ -11,6 +11,7 @@ use App\Core\User\UserPolicy;
 use App\Energy\Catalog\CatalogPolicy;
 use App\Energy\ImportLog\ImportLogPolicy;
 use App\Energy\Inspection\InspectionPolicy;
+use App\Energy\MarketPrice\MarketPricePolicy;
 use App\Energy\Offer\OfferPolicy;
 use App\Mes\Task\TaskPolicy;
 use App\Shared\Helpers\Translate;
@@ -74,6 +75,13 @@ final readonly class NavigationProvider
                         'icon' => 'fa-solid fa-code-compare',
                         'url' => '/energy/inspection',
                         'policyClass' => InspectionPolicy::class,
+                        '_children' => [],
+                    ],
+                    [
+                        'name' => Translate::t('Storico PUN'),
+                        'icon' => 'fa-solid fa-chart-line',
+                        'url' => '/energy/market-price',
+                        'policyClass' => MarketPricePolicy::class,
                         '_children' => [],
                     ],
                     [

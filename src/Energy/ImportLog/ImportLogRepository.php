@@ -10,11 +10,13 @@ final readonly class ImportLogRepository
 {
     public function __construct(private ConnectionInterface $db) {}
 
-    public function start(): ImportLogEntity
+    public function start(string $importType = ImportLogEntity::CATALOG): ImportLogEntity
     {
         $log = new ImportLogEntity();
+        $log->importType = $importType;
         $log->stampCreated(null);
         $this->db->createCommand()->insert('{{%energy_import_log}}', [
+            'import_type' => $log->importType,
             'status' => $log->status,
             'started_at' => $log->createdAt,
             'created_at' => $log->createdAt,

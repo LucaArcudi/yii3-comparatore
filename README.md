@@ -31,6 +31,12 @@ Con almeno due edizioni, apri **Energy → Confronto offerte** e scegli le date.
 La griglia evidenzia le offerte da verificare. Nel dettaglio trovi i valori
 precedenti e successivi, le differenze di prezzo e i percorsi XML.
 
+`docker compose exec -T app ./yii energy:import-pun` popola **Energy → Storico PUN**
+con i prezzi mensili del Portale Offerte. Nel dettaglio del confronto puoi
+simulare l'impatto sullo stesso profilo di consumo con la media storica, un
+prezzo manuale o le sole variazioni di spread e quote fisse. La [guida allo
+storico PUN](docs/energy-import.md#storico-pun) descrive il cron dedicato.
+
 Per iniziare da una data precedente, consulta la
 [guida Energy](docs/energy-import.md) prima del primo avvio.
 

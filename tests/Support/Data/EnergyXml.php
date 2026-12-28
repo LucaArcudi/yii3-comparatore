@@ -35,10 +35,17 @@ final class EnergyXml
         return self::withTerms($code, $component . $extra);
     }
 
-    public static function tariff(string $bands, string $components, string $code = '0001-D1'): string
+    public static function tariff(string $bands, string $components, string $code = '0001-D1', string $offerType = '01'): string
     {
         $terms = "<TipoPrezzo><TIPOLOGIA_FASCE>$bands</TIPOLOGIA_FASCE></TipoPrezzo>" . $components;
-        return str_replace('<offerta>', '<offerta xmlns="' . self::NS . '">', self::withTerms($code, $terms));
+        return str_replace('<offerta>', '<offerta xmlns="' . self::NS . '">', self::withTerms($code, $terms, $offerType));
+    }
+
+    public static function indexed(string $bands, string $components, string $index = '12', string $extra = ''): string
+    {
+        $reference = "<RiferimentiPrezzoEnergia><IDX_PREZZO_ENERGIA>$index</IDX_PREZZO_ENERGIA>"
+            . $extra . '</RiferimentiPrezzoEnergia>';
+        return self::tariff($bands, $reference . $components, offerType: '02');
     }
 
     public static function component(string $name, array $rates, string $unit = '03', string $extra = ''): string
@@ -55,7 +62,7 @@ final class EnergyXml
             . "<MACROAREA>$area</MACROAREA>$intervals</ComponenteImpresa>";
     }
 
-    private static function withTerms(string $code, string $terms): string
+    private static function withTerms(string $code, string $terms, string $offerType = '01'): string
     {
         return <<<XML
             <offerta>
@@ -66,7 +73,7 @@ final class EnergyXml
                 <DettaglioOfferta>
                     <TIPO_MERCATO>01</TIPO_MERCATO>
                     <TIPO_CLIENTE>02</TIPO_CLIENTE>
-                    <TIPO_OFFERTA>01</TIPO_OFFERTA>
+                    <TIPO_OFFERTA>$offerType</TIPO_OFFERTA>
                     <NOME_OFFERTA>Luce &amp; Sole</NOME_OFFERTA>
                 </DettaglioOfferta>
                 <ValiditaOfferta>

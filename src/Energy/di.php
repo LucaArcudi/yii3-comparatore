@@ -11,6 +11,10 @@ use App\Energy\ImportLog\ImportLogReader;
 use App\Energy\ImportLog\ImportLogRepository;
 use App\Energy\Inspection\InspectionComparator;
 use App\Energy\Inspection\InspectionReader;
+use App\Energy\MarketPrice\MarketPriceReader;
+use App\Energy\MarketPrice\MarketPriceRepository;
+use App\Energy\MarketPrice\PunCsvReader;
+use App\Energy\MarketPrice\PunImporter;
 use App\Energy\Offer\OfferReader;
 use App\Energy\Offer\OfferRepository;
 
@@ -24,6 +28,10 @@ return [
     ImportLogRepository::class => ImportLogRepository::class,
     InspectionComparator::class => InspectionComparator::class,
     InspectionReader::class => InspectionReader::class,
+    MarketPriceReader::class => MarketPriceReader::class,
+    MarketPriceRepository::class => MarketPriceRepository::class,
+    PunCsvReader::class => PunCsvReader::class,
+    PunImporter::class => PunImporter::class,
     OfferReader::class => OfferReader::class,
     OfferRepository::class => OfferRepository::class,
 ];

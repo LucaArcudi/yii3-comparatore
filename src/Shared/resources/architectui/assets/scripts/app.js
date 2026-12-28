@@ -1748,6 +1748,17 @@
 
     initSingleSelects();
 
+    document.querySelectorAll('select[data-index-mode]').forEach((mode) => {
+        const fields = mode.form.querySelectorAll('fieldset[data-index-fields]');
+        const showActiveFields = () => {
+            fields.forEach((group) => {
+                group.hidden = group.dataset.indexFields !== mode.value;
+                group.disabled = group.hidden;
+            });
+        };
+        mode.addEventListener('change', showActiveFields);
+        showActiveFields();
+    });
 
     initDatePickers();
 
