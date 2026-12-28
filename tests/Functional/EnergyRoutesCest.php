@@ -13,6 +13,9 @@ final class EnergyRoutesCest
 {
     public function guestsMustLogInForAllEnergyPages(FunctionalTester $tester): void
     {
+        $response = $tester->sendRequest(new ServerRequest(uri: '/energy/market-price'));
+        assertSame(302, $response->getStatusCode());
+        assertSame('/login', $response->getHeaderLine('Location'));
         foreach (['catalog', 'offer', 'inspection', 'import-log'] as $section) {
             foreach (['', '/view/1'] as $path) {
                 $response = $tester->sendRequest(new ServerRequest(uri: '/energy/' . $section . $path));

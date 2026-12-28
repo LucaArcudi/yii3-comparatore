@@ -15,6 +15,11 @@ use App\Energy\ImportLog\ImportLogReader;
 use App\Energy\ImportLog\ImportLogRepository;
 use App\Energy\Inspection\InspectionComparator;
 use App\Energy\Inspection\InspectionReader;
+use App\Energy\MarketPrice\Commands\ImportPunCommand;
+use App\Energy\MarketPrice\MarketPriceReader;
+use App\Energy\MarketPrice\MarketPriceRepository;
+use App\Energy\MarketPrice\PunCsvReader;
+use App\Energy\MarketPrice\PunImporter;
 use App\Energy\Offer\OfferReader;
 use App\Energy\Offer\OfferRepository;
 use App\Tests\Support\Data\EnergyXml;
@@ -56,7 +61,7 @@ final class EnergyImportSqlTest extends Unit
         if (isset($this->transaction)) {
             $this->transaction->rollBack();
         }
-        foreach (glob($this->directory . '/*.xml') as $path) {
+        foreach ([...glob($this->directory . '/*.xml'), ...glob($this->directory . '/*.csv')] as $path) {
             unlink($path);
         }
         rmdir($this->directory);
@@ -283,6 +288,79 @@ final class EnergyImportSqlTest extends Unit
             $other->releaseLock();
         }
         self::assertSame(ImportLogEntity::IMPORTED, $this->importer->run([$file])[0]->status);
+    }
+
+    public function testPunImportIsIncrementalAndTracksTheLastCorrectionOfEachMonth(): void
+    {
+        $path = $this->directory . '/prices.csv';
+        $importer = $this->punImporter();
+        $reader = new MarketPriceReader($this->db);
+        $header = "AnnoMese;PUN (€/kWh)\n";
+        file_put_contents($path, $header . "202412;0,113456789012\n202501;0,1");
+        $first = $importer->run($path);
+        self::assertSame(ImportLogEntity::IMPORTED, $first->status);
+        self::assertSame(2, $first->new);
+        self::assertSame(hash_file('sha256', $path), $first->fileSha256);
+        self::assertSame(ImportLogEntity::SKIPPED, $importer->run($path)->status);
+        file_put_contents($path, $header . "202412;0,123456789012\n202501;0,100\n202502;0");
+        $update = $importer->run($path);
+        self::assertSame([3, 1, 1, 1], [$update->read, $update->new, $update->changed, $update->unchanged]);
+        self::assertSame(['2025-02', '2025-01', '2024-12'], $reader->months());
+        self::assertSame(2, $reader->getIndex(['from' => '2024-12', 'to' => '2025-01'])->count());
+        self::assertSame('0.123456789012', (string) $reader->punHistory()->prices['2024-12']);
+        self::assertTrue($reader->punHistory()->prices['2025-02']->isZero());
+        self::assertSame($first->id, (int) $reader->getIndex(['to' => '2025-01'])->readOne()['import_log_id']);
+        self::assertSame($update->id, (int) $reader->getIndex(['to' => '2024-12'])->readOne()['import_log_id']);
+        self::assertSame(3, (new ImportLogReader($this->db))->getIndex(['import_type' => 'pun'])->count());
+        self::assertSame(0, (new ImportLogReader($this->db))->getIndex(['import_type' => 'catalog'])->count());
+        self::assertSame(0, $this->countRows('energy_catalog'));
+    }
+
+    public function testPunCommandRejectsTruncatedAndInvalidFilesWithoutChangingHistory(): void
+    {
+        $path = $this->directory . '/prices.csv';
+        $command = new CommandTester(new ImportPunCommand($this->punImporter()));
+        $header = "AnnoMese;PUN (€/kWh)\n";
+        file_put_contents($path, $header . "202401;0,1\n202402;0,2");
+        self::assertSame(0, $command->execute(['file' => $path]));
+        self::assertStringContainsString('[imported]', $command->getDisplay());
+        self::assertSame(0, $command->execute(['file' => $path]));
+        self::assertStringContainsString('[skipped]', $command->getDisplay());
+        foreach (["202401;0,9", "202401;0,9\n202402;err"] as $invalid) {
+            file_put_contents($path, $header . $invalid);
+            self::assertSame(1, $command->execute(['file' => $path]));
+            self::assertStringContainsString('[failed]', $command->getDisplay());
+        }
+        self::assertSame(1, $command->execute(['file' => $path . '.missing']));
+        self::assertSame(3, $this->countRows("energy_import_log WHERE status = 'failed' AND import_type = 'pun' AND finished_at IS NOT NULL"));
+        $history = (new MarketPriceReader($this->db))->punHistory();
+        self::assertTrue($history->average('2024-01', '2024-02')->isEqualTo('0.15'));
+    }
+
+    public function testConcurrentPunImportsAreLoggedAndCanBeRetried(): void
+    {
+        $other = new MarketPriceRepository($this->connection());
+        $file = __DIR__ . '/../Support/Data/pun.csv';
+        self::assertTrue($other->acquireLock());
+        try {
+            self::assertSame(ImportLogEntity::FAILED, $this->punImporter()->run($file)->status);
+            self::assertSame(0, $this->countRows('energy_market_price'));
+        } finally {
+            $other->releaseLock();
+        }
+        self::assertSame(13, $this->punImporter()->run($file)->new);
+    }
+
+    private function punImporter(): PunImporter
+    {
+        return new PunImporter(
+            $this->db,
+            new MarketPriceRepository($this->db),
+            new MarketPriceReader($this->db),
+            new ImportLogRepository($this->db),
+            new PunCsvReader(),
+            new OfferPortal(),
+        );
     }
 
     private function connection(): ConnectionInterface

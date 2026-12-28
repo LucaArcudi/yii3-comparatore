@@ -11,6 +11,7 @@ use App\Core\User\UserPolicy;
 use App\Energy\Catalog\CatalogPolicy;
 use App\Energy\ImportLog\ImportLogPolicy;
 use App\Energy\Inspection\InspectionPolicy;
+use App\Energy\MarketPrice\MarketPricePolicy;
 use App\Energy\Offer\OfferPolicy;
 use App\Mes\Task\TaskPolicy;
 use App\Shared\Navigation\NavigationProvider;
@@ -41,10 +42,11 @@ final class NavigationProviderTest extends Unit
             CatalogPolicy::class => new AllowAccessPolicy(),
             OfferPolicy::class => new DenyAccessPolicy(),
             InspectionPolicy::class => new AllowAccessPolicy(),
+            MarketPricePolicy::class => new AllowAccessPolicy(),
             ImportLogPolicy::class => new AllowAccessPolicy(),
         ])));
 
-        self::assertSame(['/', '/energy/catalog', '/energy/inspection', '/energy/import-log'], self::urls($provider->getVisibleTree()));
+        self::assertSame(['/', '/energy/catalog', '/energy/inspection', '/energy/market-price', '/energy/import-log'], self::urls($provider->getVisibleTree()));
     }
 
     public function testOfferAccessAloneDoesNotExposeInspection(): void
@@ -52,6 +54,7 @@ final class NavigationProviderTest extends Unit
         $provider = new NavigationProvider(new PolicyAccessResolver(new ArrayContainer([
             OfferPolicy::class => new AllowAccessPolicy(),
             InspectionPolicy::class => new DenyAccessPolicy(),
+            MarketPricePolicy::class => new DenyAccessPolicy(),
         ])));
 
         self::assertSame(['/', '/energy/offer'], self::urls($provider->getVisibleTree()));

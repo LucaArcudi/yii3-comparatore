@@ -12,6 +12,15 @@ final readonly class ImportLogPresenter
 {
     public function __construct(private array $data) {}
 
+    /** @return array<string, string> */
+    public static function types(): array
+    {
+        return [
+            ImportLogEntity::CATALOG => Translate::t('Offerte'),
+            ImportLogEntity::PUN => Translate::t('Storico PUN'),
+        ];
+    }
+
     public static function statuses(): array
     {
         return [

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Energy\ImportLog\ImportLogEntity;
 use App\Energy\ImportLog\ImportLogPresenter;
 use App\Shared\Helpers\Translate;
 use App\Shared\Widgets\Crud\CrudActions;
@@ -31,6 +32,14 @@ $this->setParameter('breadcrumbs', [
 
 $modalId = 'energy-import-log-filters';
 $fields = [
+    [
+        'name' => 'import_type',
+        'label' => Translate::t('Tipo importazione'),
+        'widget' => 'selectFilter',
+        'validationRules' => $filterRules['import_type'],
+        'options' => ImportLogPresenter::types(),
+        'prompt' => Translate::t('Tutti i tipi'),
+    ],
     [
         'name' => 'started_at',
         'label' => Translate::t('Data esecuzione'),
@@ -75,6 +84,11 @@ echo Grid::render(
             content: static fn(array $row): string => (new ImportLogPresenter($row))->startedAt(),
         ),
         new DataColumn(
+            property: 'import_type',
+            header: Translate::t('Tipo importazione'),
+            content: static fn(array $row): string => ImportLogPresenter::types()[(string) $row['import_type']],
+        ),
+        new DataColumn(
             property: 'file_name',
             header: Translate::t('File'),
             bodyAttributes: ['class' => 'small text-nowrap'],
@@ -89,8 +103,16 @@ echo Grid::render(
         new DataColumn(property: 'read_count', header: Translate::t('Lette')),
         new DataColumn(property: 'new_count', header: Translate::t('Nuove'), withSorting: false),
         new DataColumn(property: 'changed_count', header: Translate::t('Modificate'), withSorting: false),
-        new DataColumn(property: 'removed_count', header: Translate::t('Uscite'), withSorting: false),
-        new DataColumn(property: 'returned_count', header: Translate::t('Rientrate'), withSorting: false),
+        new DataColumn(
+            header: Translate::t('Uscite'),
+            withSorting: false,
+            content: static fn(array $row): string => $row['import_type'] === ImportLogEntity::PUN ? '–' : (string) $row['removed_count'],
+        ),
+        new DataColumn(
+            header: Translate::t('Rientrate'),
+            withSorting: false,
+            content: static fn(array $row): string => $row['import_type'] === ImportLogEntity::PUN ? '–' : (string) $row['returned_count'],
+        ),
         new DataColumn(
             header: Translate::t('Azioni'),
             withSorting: false,

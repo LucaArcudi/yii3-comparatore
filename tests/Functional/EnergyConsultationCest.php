@@ -14,6 +14,7 @@ use App\Energy\Catalog\CatalogRepository;
 use App\Energy\Catalog\CatalogXmlReader;
 use App\Energy\ImportLog\ImportLogEntity;
 use App\Energy\Inspection\InspectionPolicy;
+use App\Energy\MarketPrice\PunImporter;
 use App\Energy\Offer\OfferEntity;
 use App\Energy\Offer\OfferInput;
 use App\Energy\Offer\OfferPolicy;
@@ -64,6 +65,63 @@ final class EnergyConsultationCest
         $this->login();
         $response = $this->runner->runAndGetResponse(new ServerRequest(uri: '/energy/import-log/view/99999'));
         assertSame(403, $response->getStatusCode());
+    }
+
+    public function punHistoryAndItsMenuItemRequireAccess(): void
+    {
+        $this->login();
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: '/energy/market-price'));
+        assertSame(403, $response->getStatusCode());
+        assertStringNotContainsString('href="/energy/market-price"', (string) $response->getBody());
+    }
+
+    public function punHistoryUsesTheGridAndPreservesFiltersAndOrder(): void
+    {
+        $this->login('ADMIN');
+        $log = $this->importPun();
+        $query = ['from' => '2023-11', 'to' => '2024-11', 'sort' => 'month_start'];
+        $response = $this->runner->runAndGetResponse(new ServerRequest(
+            uri: '/energy/market-price?' . http_build_query($query),
+            queryParams: $query,
+        ));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('href="/energy/market-price"', $html);
+        assertStringContainsString('PUN mensile · Portale Offerte', $html);
+        assertStringContainsString('app-admin-grid__table', $html);
+        assertStringContainsString('0,09', $html);
+        assertStringNotContainsString('0,21', $html);
+        assertStringContainsString('/energy/market-price?from=2023-11&amp;to=2024-11&amp;sort=month_start&amp;page=2', $html);
+        assertStringContainsString("/energy/import-log/view/$log?_return=", $html);
+        assertStringNotContainsString('display=cards', $html);
+    }
+
+    public function punImportLogFilterExcludesCatalogs(): void
+    {
+        $this->login('ADMIN');
+        $this->importPun();
+        $this->createImportLog('daily-catalog.xml', '2024-01-02 07:15:00');
+        $response = $this->runner->runAndGetResponse(new ServerRequest(
+            uri: '/energy/import-log?import_type=pun',
+            queryParams: ['import_type' => 'pun'],
+        ));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('pun.csv', $html);
+        assertStringNotContainsString('daily-catalog.xml', $html);
+    }
+
+    public function punImportDetailCountsMonthsWithoutCatalogMovements(): void
+    {
+        $this->login('ADMIN');
+        $log = $this->importPun();
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: "/energy/import-log/view/$log"));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Mensilità lette', $html);
+        assertStringContainsString('PUN da 2023-11 a 2024-11', $html);
+        assertStringNotContainsString('Offerte lette', $html);
+        assertStringNotContainsString('Vedi catalogo', $html);
     }
 
     public function importDetailsShowItalianTimeForUtcTimestamps(): void
@@ -293,6 +351,7 @@ final class EnergyConsultationCest
         assertStringContainsString('name="f1" value="4000"', $html);
         assertStringContainsString('name="f2" value="3000"', $html);
         assertStringContainsString('name="f3" value="3000"', $html);
+        assertStringNotContainsString('name="indexPrice"', $html);
         assertStringNotContainsString('Costi annui per componente', $html);
     }
 
@@ -300,7 +359,7 @@ final class EnergyConsultationCest
     {
         $this->login('ADMIN');
         $response = $this->runner->runAndGetResponse($this->simulationRequest([
-            'f1' => '4000', 'f2' => '3000', 'f3' => '3000',
+            'f1' => '4000', 'f2' => '3000', 'f3' => '3000', 'indexPrice' => '0.1',
         ]));
         assertSame(200, $response->getStatusCode());
         $html = (string) $response->getBody();
@@ -317,6 +376,192 @@ final class EnergyConsultationCest
         assertStringContainsString('Variazioni rilevate', $html);
         assertStringContainsString('href="/energy/inspection?status=price&amp;page=2"', $html);
         assertStringNotContainsString('f1=4000', $html);
+    }
+
+    public function indexedOfferShowsOnlyTheImpactOfSpreadAndAnnualCharges(): void
+    {
+        $this->login('ADMIN');
+        $request = $this->indexedSimulationRequest('');
+        $response = $this->runner->runAndGetResponse($request);
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('name="indexPrice"', $html);
+        assertStringContainsString('PUN / indice (€/kWh)', $html);
+        assertStringContainsString('Impatto a parità di indice', $html);
+        assertStringContainsString('3.000 kWh', $html);
+        assertStringContainsString('+21,00 €', $html);
+        assertStringContainsString('+1,75 €', $html);
+        assertStringContainsString('+9,00 €', $html);
+        assertStringContainsString('+12,00 €', $html);
+        assertStringContainsString('Spread e quote fisse · Importi annui', $html);
+        assertStringContainsString('Variazioni rilevate', $html);
+        assertStringNotContainsString('122,40 €', $html);
+        assertStringNotContainsString('143,40 €', $html);
+        assertStringNotContainsString('Variazione sulle voci incluse', $html);
+        assertStringNotContainsString('Sole voci a consumo', $html);
+        assertStringNotContainsString('%', strip_tags($html));
+    }
+
+    public function manualIndexShowsAnnualCostsAndKeepsTheSameSpreadAndFeeImpact(): void
+    {
+        $this->login('ADMIN');
+        $response = $this->runner->runAndGetResponse($this->indexedSimulationRequest('0,100'));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('name="indexPrice" value="0,100"', $html);
+        assertStringContainsString('Indice ipotizzato 0,100 €/kWh', $html);
+        assertStringContainsString('422,40 €', $html);
+        assertStringContainsString('443,40 €', $html);
+        assertStringContainsString('+21,00 €', $html);
+        assertStringContainsString('+1,75 €', $html);
+        assertStringContainsString('+4,97%', $html);
+        assertStringContainsString('326,40 € → 335,40 € (+2,76%)', $html);
+        assertStringContainsString('Costi annui per componente', $html);
+        assertStringContainsString('300,000 €', $html);
+        assertStringContainsString('+9,000 €', $html);
+        assertStringContainsString('+12,000 €', $html);
+        assertStringNotContainsString('indexPrice=', $html);
+        assertStringNotContainsString('Differenza calcolabile', $html);
+    }
+
+    public function zeroIndexShowsTotalsEvenWhenThePriceIsZero(): void
+    {
+        $this->login('ADMIN');
+        $response = $this->runner->runAndGetResponse($this->indexedSimulationRequest('0'));
+        $html = (string) $response->getBody();
+        assertStringContainsString('Indice ipotizzato 0,000 €/kWh', $html);
+        assertStringContainsString('122,40 €', $html);
+        assertStringContainsString('143,40 €', $html);
+        assertStringContainsString('+17,16%', $html);
+    }
+
+    public function invalidIndexKeepsTheInputAndShowsNoResult(): void
+    {
+        $this->login('ADMIN');
+        $response = $this->runner->runAndGetResponse($this->indexedSimulationRequest('100'));
+        $html = (string) $response->getBody();
+        assertStringContainsString('name="indexPrice" value="100"', $html);
+        assertStringContainsString('Inserisci un valore in €/kWh', $html);
+        assertStringNotContainsString('Differenza annua', $html);
+        assertStringNotContainsString('Costi annui per componente', $html);
+    }
+
+    public function manualPriceCannotOverrideAnUnsupportedCoefficient(): void
+    {
+        $this->login('ADMIN');
+        $response = $this->runner->runAndGetResponse($this->indexedSimulationRequest('0.100', '<COEFFICIENTE>1.1</COEFFICIENTE>'));
+        $html = (string) $response->getBody();
+        assertStringContainsString('coefficiente diverso da 1', $html);
+        assertStringContainsString('Impatto a parità di indice', $html);
+        assertStringContainsString('+21,00 €', $html);
+        assertStringNotContainsString('name="indexPrice"', $html);
+        assertStringNotContainsString('Costi annui per componente', $html);
+    }
+
+    public function historicalSimulationDefaultsToTheLastTwelveAvailableMonths(): void
+    {
+        $this->login('ADMIN');
+        $this->importPun();
+        $response = $this->runner->runAndGetResponse($this->indexedSimulationRequest(null));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Ultimi 12 mesi · 12/2023 – 11/2024', $html);
+        assertStringContainsString('Ultimo mese · 11/2024', $html);
+        assertStringContainsString('Periodo personalizzato', $html);
+        assertStringContainsString('Valore manuale', $html);
+        assertStringContainsString('Solo variazioni', $html);
+        assertStringContainsString('0,100 €/kWh', $html);
+        assertStringNotContainsString('Differenza calcolabile', $html);
+        assertStringNotContainsString('Differenza annua', $html);
+    }
+
+    public function annualPunUsesTheSameHistoryForBothVersionsAndIgnoresManualOverrides(): void
+    {
+        $this->login('ADMIN');
+        $this->importPun();
+        $request = $this->indexedSimulationRequest('0.9', options: [
+            'indexMode' => 'year', 'indexFrom' => '2023-11', 'indexTo' => '2023-11',
+        ]);
+        $response = $this->runner->runAndGetResponse($request);
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Portale Offerte · 12/2023 – 11/2024 · PUN storico 0,100 €/kWh', $html);
+        assertStringContainsString('422,40 €', $html);
+        assertStringContainsString('443,40 €', $html);
+        assertStringContainsString('+21,00 €', $html);
+        assertStringContainsString('+4,97%', $html);
+        assertStringNotContainsString('indexMode=', $html);
+    }
+
+    public function customPunPeriodIncludesBothEnds(): void
+    {
+        $this->login('ADMIN');
+        $this->importPun();
+        $request = $this->indexedSimulationRequest('', options: [
+            'indexMode' => 'period', 'indexFrom' => '2024-10', 'indexTo' => '2024-11',
+        ]);
+        $html = (string) $this->runner->runAndGetResponse($request)->getBody();
+        assertStringContainsString('10/2024 – 11/2024 · PUN storico 0,150 €/kWh', $html);
+        assertStringContainsString('572,40 €', $html);
+        assertStringContainsString('593,40 €', $html);
+    }
+
+    public function incompletePunPeriodShowsAnErrorAndNoTotals(): void
+    {
+        $this->login('ADMIN');
+        $this->importPun();
+        $request = $this->indexedSimulationRequest('', options: [
+            'indexMode' => 'period', 'indexFrom' => '2024-10', 'indexTo' => '2024-12',
+        ]);
+        $html = (string) $this->runner->runAndGetResponse($request)->getBody();
+        assertStringContainsString('Il periodo PUN deve includere', $html);
+        assertStringNotContainsString('Differenza annua', $html);
+    }
+
+    public function otherIndicesCannotUseHistoricalPunByDirectPost(): void
+    {
+        $this->login('ADMIN');
+        $this->importPun();
+        $xml = EnergyXml::indexed('01', EnergyXml::component('Spread', ['01' => '0.1']), index: '05');
+        $request = $this->requestForVersions([$xml, $xml], [
+            'f1' => '1', 'f2' => '2', 'f3' => '3', 'indexMode' => 'latest',
+        ]);
+        $html = (string) $this->runner->runAndGetResponse($request)->getBody();
+        assertStringNotContainsString('Ultimo mese ·', $html);
+        assertStringContainsString('Il periodo PUN deve includere', $html);
+        assertStringNotContainsString('Differenza annua', $html);
+    }
+
+    public function inspectionAloneCannotReadHistoricalPricesThroughTheSimulation(): void
+    {
+        $this->importPun();
+        $this->loginForInspectionOnly();
+        $request = $this->indexedSimulationRequest('', options: ['indexMode' => 'latest']);
+        $response = $this->runner->runAndGetResponse($request);
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringNotContainsString('href="/energy/market-price"', $html);
+        assertStringNotContainsString('name="indexMode"', $html);
+        assertStringNotContainsString('0,210 €/kWh', $html);
+        assertStringNotContainsString('Differenza annua', $html);
+    }
+
+    public function changingIndexBlocksDirectSimulationRequests(): void
+    {
+        $this->login('ADMIN');
+        $parts = EnergyXml::component('SPREAD', ['01' => '0.01']) . EnergyXml::component('Quota', ['' => '96'], '01');
+        $request = $this->requestForVersions([
+            EnergyXml::indexed('01', $parts, '12'),
+            EnergyXml::indexed('01', $parts, '01'),
+        ], ['f1' => '1000', 'f2' => '1200', 'f3' => '800', 'indexPrice' => '0.10']);
+        $response = $this->runner->runAndGetResponse($request);
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Non calcolabile', $html);
+        assertStringContainsString('È cambiato l’indice di riferimento', $html);
+        assertStringNotContainsString('Calcola impatto', $html);
+        assertStringNotContainsString('Differenza annua', $html);
+        assertStringContainsString('Variazioni rilevate', $html);
     }
 
     public function partialSimulationWarnsAboutExcludedItems(): void
@@ -365,15 +610,7 @@ final class EnergyConsultationCest
 
     public function inspectionPermissionsAloneAllowPagingChangesButHideTheOfferLinks(): void
     {
-        $container = $this->runner->getContainer();
-        $permissions = $container->get(ConnectionInterface::class)->createCommand(
-            "SELECT id FROM core_permission WHERE code IN ('ENERGY_INSPECTION_ACCESS', 'ENERGY_INSPECTION_VIEW_ALL')",
-        )->queryColumn();
-        $container->get(RoleRepository::class)->createWithPermissions(
-            new RoleEntity(name: 'Test inspection only', code: 'TEST_INSPECTION_ONLY'),
-            array_map('intval', $permissions),
-        );
-        $this->login('TEST_INSPECTION_ONLY');
+        $this->loginForInspectionOnly();
         $id = $this->createInspection('<Altro><A>1</A><B>2</B><C>3</C><D>4</D><E>5</E></Altro>');
         $query = [
             'from' => '2001-02-01',
@@ -393,19 +630,60 @@ final class EnergyConsultationCest
 
     private function simulationRequest(?array $values = null, string $extra = ''): ServerRequest
     {
+        $rates = [
+            ['01' => '0.175120', '02' => '0.188120', '03' => '0.158600'],
+            ['01' => '0.192632', '02' => '0.206932', '03' => '0.174460'],
+        ];
+        $versions = [];
+        foreach ($rates as $prices) {
+            $versions[] = EnergyXml::tariff('03', EnergyXml::component('Prezzo fisso', $prices)
+                . EnergyXml::component('Quota &lt;annua&gt;', ['' => '216'], '01')
+                . EnergyXml::component('Ultima componente', ['01' => '0', '02' => '0', '03' => '0']) . $extra);
+        }
+        return $this->requestForVersions($versions, $values);
+    }
+
+    private function loginForInspectionOnly(): void
+    {
+        $container = $this->runner->getContainer();
+        $permissions = $container->get(ConnectionInterface::class)->createCommand(
+            "SELECT id FROM core_permission WHERE code IN ('ENERGY_INSPECTION_ACCESS', 'ENERGY_INSPECTION_VIEW_ALL')",
+        )->queryColumn();
+        $container->get(RoleRepository::class)->createWithPermissions(
+            new RoleEntity(name: 'Test inspection only', code: 'TEST_INSPECTION_ONLY'),
+            array_map('intval', $permissions),
+        );
+        $this->login('TEST_INSPECTION_ONLY');
+    }
+
+    private function importPun(): int
+    {
+        $log = $this->runner->getContainer()->get(PunImporter::class)->run(__DIR__ . '/../Support/Data/pun.csv');
+        assertSame(ImportLogEntity::IMPORTED, $log->status);
+
+        return (int) $log->id;
+    }
+
+    private function indexedSimulationRequest(?string $price, string $extra = '', array $options = []): ServerRequest
+    {
+        return $this->requestForVersions([
+            EnergyXml::indexed('01', EnergyXml::component('Spread', ['01' => '0.008800'])
+                . EnergyXml::component('Quota fissa', ['' => '96'], '01'), extra: $extra),
+            EnergyXml::indexed('01', EnergyXml::component('Spread', ['01' => '0.011800'])
+                . EnergyXml::component('Quota fissa', ['' => '108'], '01'), extra: $extra),
+        ], $price === null ? null : $options + ['f1' => '1000', 'f2' => '1200', 'f3' => '800', 'indexPrice' => $price]);
+    }
+
+    /** @param list<string> $versions */
+    private function requestForVersions(array $versions, ?array $values): ServerRequest
+    {
         $container = $this->runner->getContainer();
         $offers = $container->get(OfferRepository::class);
         $catalogs = $container->get(CatalogRepository::class);
         $id = $offers->create(new OfferEntity('0001-D1'));
-        $rates = [
-            1 => ['01' => '0.175120', '02' => '0.188120', '03' => '0.158600'],
-            2 => ['01' => '0.192632', '02' => '0.206932', '03' => '0.174460'],
-        ];
-        foreach ($rates as $day => $prices) {
+        foreach ($versions as $index => $xml) {
+            $day = $index + 1;
             $catalog = $catalogs->create(new CatalogEntity("2001-02-0$day", "$day.xml", str_repeat((string) $day, 64)));
-            $xml = EnergyXml::tariff('03', EnergyXml::component('Prezzo fisso', $prices)
-                . EnergyXml::component('Quota &lt;annua&gt;', ['' => '216'], '01')
-                . EnergyXml::component('Ultima componente', ['01' => '0', '02' => '0', '03' => '0']) . $extra);
             $node = new SimpleXMLElement($xml, LIBXML_NONET, false, CatalogXmlReader::XML_NAMESPACE);
             $version = (new OfferInput($node, $xml))->toVersion($id, $catalog);
             if (isset($previous)) {

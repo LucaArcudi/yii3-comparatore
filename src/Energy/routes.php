@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Energy\Catalog\Actions as CatalogActions;
 use App\Energy\ImportLog\Actions as ImportLogActions;
 use App\Energy\Inspection\Actions as InspectionActions;
+use App\Energy\MarketPrice\Actions as MarketPriceActions;
 use App\Energy\Offer\Actions as OfferActions;
 use App\Shared\Middleware\RedirectGuestToLoginMiddleware;
 use Yiisoft\Http\Method;
@@ -35,6 +36,10 @@ return [
         ->middleware(RedirectGuestToLoginMiddleware::class)
         ->action(InspectionActions\ViewAction::class)
         ->name('energy/inspection/view'),
+    Route::get('/energy/market-price')
+        ->middleware(RedirectGuestToLoginMiddleware::class)
+        ->action(MarketPriceActions\IndexAction::class)
+        ->name('energy/market-price/index'),
     Route::get('/energy/import-log')
         ->middleware(RedirectGuestToLoginMiddleware::class)
         ->action(ImportLogActions\IndexAction::class)

@@ -20,12 +20,25 @@ final readonly class OfferComponent
         '03' => ['01' => 'F1', '02' => 'F2', '03' => 'F3'],
     ];
 
+    // Varianti esplicite trovate nel catalogo. Non basta che il nome contenga "PUN" o "spread".
+    private const SPREAD_NAMES = [
+        'SPREAD', 'SPREAD ENERGIA', 'SPREAD SU INDICE', 'SPREAD PUN',
+        'SPREAD SU PUN', 'SPREAD SUL PUN', 'PUN_SPREAD', 'DELTA SU PUN',
+    ];
+
+    public string $name;
+    public bool $isSpread;
+
     /** @param array<string, BigDecimal> $rates */
     private function __construct(
-        public string $name,
+        SimpleXMLElement $node,
         public array $rates,
         public ?string $exclusion = null,
-    ) {}
+    ) {
+        $this->name = trim((string) $node->NOME);
+        $this->isSpread = trim((string) $node->MACROAREA) === '04'
+            && in_array(strtoupper($this->name), self::SPREAD_NAMES, true);
+    }
 
     /** @return array<string, self> */
     public static function fromOffer(SimpleXMLElement $offer): array
@@ -43,8 +56,8 @@ final readonly class OfferComponent
             }
             $key = serialize($identity);
             $components[$key] = isset($components[$key])
-                ? new self($identity[0], [], 'duplicate')
-                : self::fromComponent($node, $identity[0], $bands);
+                ? new self($node, [], 'duplicate')
+                : self::fromComponent($node, $bands);
         }
 
         return $components;
@@ -61,51 +74,59 @@ final readonly class OfferComponent
         return $costs;
     }
 
-    private static function fromComponent(SimpleXMLElement $node, string $name, string $bands): self
+    public function isAnnual(): bool
     {
+        return isset($this->rates[self::ANNUAL]);
+    }
+
+    private static function fromComponent(SimpleXMLElement $node, string $bands): self
+    {
+        if (count($node->MACROAREA ?? []) > 1) {
+            return new self($node, [], 'duplicate');
+        }
         // Un intervallo senza limiti può essere il prezzo di riserva. Non sommarlo agli altri.
         foreach ($node->IntervalloPrezzi ?? [] as $interval) {
             if (isset($interval->PeriodoValidita)) {
-                return new self($name, [], 'period');
+                return new self($node, [], 'period');
             }
             if (isset($interval->CONSUMO_DA) || isset($interval->CONSUMO_A)) {
-                return new self($name, [], 'tier');
+                return new self($node, [], 'tier');
             }
             if (count($interval->FASCIA_COMPONENTE ?? []) > 1 || count($interval->TIPO_PREZZO ?? []) > 1) {
-                return new self($name, [], 'duplicate');
+                return new self($node, [], 'duplicate');
             }
         }
 
         try {
             $prices = OfferInput::componentPrices($node);
         } catch (DomainException) {
-            return new self($name, [], 'invalid');
+            return new self($node, [], 'invalid');
         }
         $rates = [];
         foreach ($prices as $price) {
             if ($price->priceType !== null && $price->priceType !== '01') {
-                return new self($name, [], 'variable');
+                return new self($node, [], 'price_type');
             }
             if ($price->unit === '01' && $price->band === null && count($prices) === 1) {
-                return new self($name, [self::ANNUAL => BigDecimal::of($price->amount)]);
+                return new self($node, [self::ANNUAL => BigDecimal::of($price->amount)]);
             }
             if ($price->unit !== '03') {
-                return new self($name, [], 'unit');
+                return new self($node, [], 'unit');
             }
             if (!isset(self::BANDS[$bands])) {
-                return new self($name, [], 'unsupported_bands');
+                return new self($node, [], 'unsupported_bands');
             }
             $band = self::BANDS[$bands][$price->band ?? ''] ?? null;
             if ($band === null || isset($rates[$band])) {
-                return new self($name, [], 'bands');
+                return new self($node, [], 'bands');
             }
             $rates[$band] = BigDecimal::of($price->amount);
         }
         if (count($rates) !== count(self::BANDS[$bands])) {
-            return new self($name, [], 'bands');
+            return new self($node, [], 'bands');
         }
 
         ksort($rates);
-        return new self($name, $rates);
+        return new self($node, $rates);
     }
 }

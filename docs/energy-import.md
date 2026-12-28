@@ -43,10 +43,69 @@ argomenti. Il progetto lascia la pianificazione all'host. Su un VPS con fuso
 `Europe/Berlin` o `Europe/Rome` la pianificazione `15 7 * * *` segue le 07:15
 italiane anche al cambio d'ora.
 
+## Storico PUN
+
+Il comando dedicato individua a ogni esecuzione il link **Prezzi storici (csv)**
+nella pagina [Open Data del Portale Offerte](https://www.ilportaleofferte.it/portaleOfferte/it/open-data.page).
+La fonte pubblica un solo PUN per mese, già in €/kWh. I dati possono arrivare
+in ritardo. Il simulatore indica sempre l'ultimo mese disponibile.
+
+### Primo import e aggiornamento
+
+Dopo la migrazione `M202612270001EnergyMarketPrice`, in sviluppo esegui il
+comando seguente. Non occorrono credenziali di mercato.
+
+```bash
+docker compose exec -T app ./yii energy:import-pun
+```
+
+In alternativa puoi passare il CSV completo scaricato dal Portale Offerte.
+
+```bash
+docker compose exec -T app ./yii energy:import-pun runtime/prezzi-storici.csv
+```
+
+Il comando legge le colonne `AnnoMese` e `PUN (€/kWh)`, gestisce Windows-1252
+e UTF-8 e verifica che ogni mese sia concluso secondo il calendario italiano.
+Accetta valori da zero a meno di 10 €/kWh con al massimo dodici decimali.
+Un mese ripetuto, mancante o non valido, un'unità inattesa o un file che
+perde mesi già acquisiti interrompono l'importazione. Il registro conserva
+l'errore e i prezzi precedenti restano disponibili.
+
+Ogni esecuzione confronta tutte le mensilità. Una transazione inserisce i mesi
+nuovi e aggiorna quelli rettificati senza riscrivere gli invariati. Ogni prezzo
+rimanda al log dell'ultima modifica. Il log riporta nome, impronta del CSV,
+periodo e conteggi. Un import senza modifiche termina con esito `skipped`.
+Un blocco MySQL impedisce due import PUN simultanei senza bloccare i cataloghi.
+
+### Cron in produzione
+
+Dopo il deploy e la migrazione, dalla directory di produzione avvia una volta
+il comando per popolare lo storico. L'esempio segue la configurazione di
+[README_DEPLOY.md](../README_DEPLOY.md).
+
+```bash
+cd /opt/yii3-comparatore
+docker compose --env-file .env.prod -f docker/prod/compose.yml -f docker/prod/compose.local.yml exec -T app ./yii energy:import-pun
+```
+
+Nel crontab dello stesso utente che importa i cataloghi aggiungi una riga
+indipendente. Adatta il percorso e i file Compose a quelli già utilizzati
+sulla macchina. L'esempio controlla ogni mattina alle 07:30 locali se il
+portale ha pubblicato nuovi dati o rettifiche.
+
+```cron
+30 7 * * * cd /opt/yii3-comparatore && /usr/bin/docker compose --env-file .env.prod -f docker/prod/compose.yml -f docker/prod/compose.local.yml exec -T app ./yii energy:import-pun
+```
+
+In **Energy → Log importazioni** seleziona **Tipo importazione → Storico PUN**.
+Verifica l'esito, il periodo e i conteggi nel dettaglio. In caso di errore
+puoi ripetere lo stesso comando. Il cron di `energy:import` resta invariato.
+
 ## Consultazione
 
 Dal menu **Energy** puoi consultare i dati già importati in MySQL. Le pagine
-sono di sola lettura. L’importazione resta affidata al comando `energy:import`.
+sono di sola lettura. I due comandi di importazione sono indipendenti.
 
 MySQL conserva in UTC gli orari di importazione. Per un avvio alle 07:15
 italiane troverai `06:15` in inverno e `05:15` in estate. I cataloghi e i log
@@ -58,11 +117,17 @@ italiano. Edizioni e orari di validità commerciale restano quelli della fonte.
 | Cataloghi | `/energy/catalog` | `ENERGY_CATALOG` |
 | Offerte | `/energy/offer` | `ENERGY_OFFER` |
 | Confronto offerte | `/energy/inspection` | `ENERGY_INSPECTION` |
+| Storico PUN | `/energy/market-price` | `ENERGY_MARKET_PRICE` |
 | Log importazioni | `/energy/import-log` | `ENERGY_IMPORT_LOG` |
 
 La migrazione `M202612260001EnergyPermissions` assegna ad `ADMIN` i sei permessi
 di cataloghi, offerte e log. `M202612260002EnergyInspectionPermissions` aggiunge
 `ENERGY_INSPECTION_ACCESS` e `ENERGY_INSPECTION_VIEW_ALL` allo stesso ruolo.
+La migrazione `M202612270001EnergyMarketPrice` assegna ad `ADMIN` il permesso
+`ENERGY_MARKET_PRICE_ACCESS` per la griglia PUN e l'utilizzo dello storico
+nel simulatore. Nella griglia puoi filtrare per mese iniziale e finale
+inclusi. Il collegamento al log richiede i permessi di dettaglio
+delle importazioni.
 Per abilitare un altro ruolo, assegna il permesso con suffisso `_ACCESS` per
 il menu e la griglia. Per aprire il dettaglio serve anche `_VIEW_ALL`.
 Per esempio, per consultare i prezzi servono `ENERGY_OFFER_ACCESS` e
@@ -83,7 +148,7 @@ della destinazione.
    prezzi per fascia, scaglioni e sconti. In **Storico versioni** seleziona
    una riga per vedere i dati di quella versione. **Indietro** riapre la
    griglia con filtri, ordinamento e pagina di partenza.
-5. In **Log importazioni** filtra per data di esecuzione, nome file o esito.
+5. In **Log importazioni** filtra per tipo, data di esecuzione, nome file o esito.
    Il dettaglio riporta i contatori, il messaggio e, quando disponibile, il
    collegamento al catalogo. I tentativi saltati restano nel log.
 
@@ -133,21 +198,23 @@ Il comando di importazione e la sua pianificazione rimangono invariati.
 ## Simulazione economica
 
 Nel dettaglio di **Confronto offerte**, se lo stesso codice compare in entrambe
-le edizioni, puoi stimare quanto spenderesti in un anno applicando le due
+le edizioni, puoi stimare quanto cambia la spesa annua applicando le due
 versioni allo stesso profilo. Le date selezionano le condizioni da simulare.
 La distanza tra i cataloghi non cambia il periodo di calcolo.
 
 Inserisci i kWh annui in F1, F2 e F3 e premi **Calcola impatto**. I tre valori
 di esempio sono modificabili. Compila tutte le fasce, anche quelle a zero.
 Usa fino a 9 cifre intere e 3 decimali, con virgola o punto e senza separatori
-delle migliaia. Il modulo invia i dati in POST. Il profilo e il risultato
-restano fuori dall’URL e non vengono salvati. Il dettaglio mantiene i permessi
+delle migliaia. Il modulo invia i dati in POST. Profilo, eventuale valore
+dell’indice e risultato restano fuori dall’URL e non vengono salvati.
+Il dettaglio mantiene i permessi
 `ENERGY_INSPECTION_ACCESS` e `ENERGY_INSPECTION_VIEW_ALL`.
 
 La simulazione usa i frammenti XML delle due versioni già importate, incluse
-le voci invariate. Richiede prezzi fissi senza riferimenti a indici. Abbina
-le componenti per nome, tipologia e macroarea e verifica che le fasce e le
-unità coincidano. Ogni prezzo in €/kWh si applica ai consumi indicati in tabella.
+le voci invariate. Confronta due prezzi fissi oppure due versioni indicizzate
+con le stesse regole. Abbina le componenti per nome, tipologia e macroarea
+e verifica che le fasce e le unità coincidano. Ogni prezzo in €/kWh si
+applica ai consumi indicati in tabella.
 
 | Tipo di prezzo | Fasce XML | Consumo applicato |
 |---|---|---|
@@ -159,17 +226,19 @@ Una quota in €/anno senza fasce si somma una sola volta, anche con consumi
 nulli. La griglia mostra il dettaglio per componente e fascia. Il calcolo usa
 decimali esatti con `brick/math` e arrotonda ai centesimi solo nel riepilogo.
 La differenza annua è il secondo costo meno il primo. La media mensile divide
-questa differenza per 12. La variazione percentuale usa come base il primo
-costo e mostra un trattino se la base è zero.
+questa differenza per 12. Quando si possono stimare entrambi i costi, la
+variazione percentuale usa come base il primo e mostra un trattino se è zero.
 
 - **Calcolabile** indica che le componenti previste dalla simulazione sono
   confrontabili. La stima esclude imposte, costi di rete e altri oneri di bolletta.
-- **Parzialmente calcolabile** mostra il subtotale delle voci confrontabili
+- **Differenza calcolabile** indica che si può isolare la variazione dello
+  spread e delle quote fisse a parità di indice.
+- **Parzialmente calcolabile** mostra l’impatto delle sole voci confrontabili
   e spiega le esclusioni. Per esempio, un canone invariato può dare una
   differenza nulla anche quando cambia un prezzo a scaglioni escluso.
-- **Non calcolabile** indica che mancano voci confrontabili o che almeno una
-  versione dipende da un indice o ha un prezzo diverso dal fisso. In questo
-  caso il dettaglio mostra il motivo senza produrre importi.
+- **Non calcolabile** indica che mancano voci confrontabili o che le regole
+  di prezzo sono incompatibili. Il dettaglio spiega perché e conserva la
+  griglia delle variazioni rilevate.
 
 Restano fuori dal calcolo sconti, scaglioni, intervalli di prezzo con limiti
 temporali, fasce peak/off-peak, quote legate alla potenza, dispacciamento,
@@ -184,6 +253,75 @@ Confrontando le edizioni del 18 e del 25 dicembre 2026 per il codice
 1.956,64 € a 2.130,70 €. La differenza è **+174,06 € all’anno** (+8,90%),
 in media **+14,51 € al mese**.
 
+### Offerte indicizzate
+
+Per un’offerta legata al PUN o a un altro indice, il confronto applica lo stesso
+valore dell’indice e gli stessi consumi a entrambe le versioni. La parte comune
+si annulla nella sottrazione. Per ogni fascia, il simulatore moltiplica la
+differenza tra i due spread in €/kWh per i kWh annui. Al risultato aggiunge la
+differenza tra le quote fisse annue confrontabili.
+
+Con lo [storico PUN](#storico-pun) disponibile, scegli la modalità di calcolo.
+
+| Modalità | Valore applicato a entrambe le versioni |
+|---|---|
+| Ultimi 12 mesi | Media dei dodici mesi consecutivi fino all'ultimo pubblicato. Predefinita quando il periodo è completo. |
+| Ultimo mese | Ultimo PUN mensile importato. Predefinita se non ci sono dodici mesi consecutivi. |
+| Periodo personalizzato | Media dei mesi tra i due estremi inclusi. Un solo mese è valido. Un intervallo invertito o incompleto è rifiutato. |
+| Valore manuale | Valore annuo ipotizzato per il PUN o per l'indice previsto dal contratto. |
+| Solo variazioni | Differenze di spread e quote fisse in euro, senza totali o percentuali. |
+
+Il simulatore propone lo storico per i codici XML `01` e `12` osservati nei
+cataloghi, con `ALTRO` vuoto, `PUN` o `PUN INDEX GME`. È una scelta prudenziale
+per la simulazione. Per gli altri indici, senza il permesso dello storico
+o prima del primo import, resta il campo facoltativo **PUN / indice (€/kWh)**.
+Lascialo vuoto per il confronto delle sole variazioni.
+
+La media aritmetica attribuisce lo stesso peso a ciascun mese. Gli importi
+sono calcolati moltiplicando la frazione per i kWh prima dell'arrotondamento.
+Il periodo del PUN è indipendente dalle date delle due edizioni. Il risultato
+resta una stima su dodici mesi anche quando si sceglie un solo mese di prezzi.
+La griglia separa il costo dell'indice dallo spread e dalle quote fisse.
+
+Per il valore manuale usa una cifra intera da 0 a 9 e fino a 12 decimali, con virgola o punto.
+Se la quotazione è in €/MWh, dividila per 1.000 (100 €/MWh = 0,100 €/kWh).
+Inserendo `0` simuli esplicitamente un indice a zero. Il valore resta costante
+per tutte le fasce e per tutto l’anno, anche in presenza di prezzi orari.
+La stima esclude perdite di rete e oscillazioni di mercato. Lo storico
+non prevede i prezzi futuri e non ricostruisce i consumi orari.
+
+Il calcolo usa i dati strutturati degli XML già importati.
+
+- Entrambe le versioni devono avere `TIPO_OFFERTA = 02` e un solo
+  `RiferimentiPrezzoEnergia`. Devono coincidere `IDX_PREZZO_ENERGIA`,
+  l’eventuale `ALTRO`, il valore di `COEFFICIENTE` se presente e le regole
+  di `TipoPrezzo` incluse le fasce. Un coefficiente presente in una sola
+  versione blocca il calcolo. Il campo manuale è disponibile con coefficiente
+  assente o pari a 1. Con un altro coefficiente identico nelle due versioni
+  resta disponibile il confronto delle sole differenze in euro.
+- Deve esserci un solo spread abbinabile in entrambe le versioni, con
+  `MACROAREA = 04`, `UNITA_MISURA = 03` e fasce complete. Sono riconosciuti
+  `SPREAD` e i nomi espliciti elencati in
+  [OfferComponent](../src/Energy/Offer/OfferComponent.php). Uno spread ambiguo,
+  a scaglioni o con validità limitata blocca la simulazione, anche quando
+  le due versioni hanno una quota fissa in comune.
+- Le altre voci a consumo e le quote fisse non abbinabili sono segnalate tra
+  le esclusioni. Il calcolo non interpreta formule descritte solo in testo
+  libero. La modalità manuale e le sole differenze funzionano anche senza
+  aver importato lo storico PUN.
+
+Ipotizziamo un consumo annuo di 3.000 kWh. Uno spread che passa da 0,0088 a
+0,0118 €/kWh comporta 9 € in più. Una quota annua che passa da 96 a 108 €
+aggiunge altri 12 €. L’impatto è **+21 € all’anno**, in media **+1,75 € al mese**.
+Con un PUN ipotetico di **0,100 €/kWh** si possono stimare anche i costi.
+
+| Voce annua | Prima | Dopo | Differenza |
+|---|---:|---:|---:|
+| PUN su 3.000 kWh | 300,00 € | 300,00 € | 0,00 € |
+| Spread | 26,40 € | 35,40 € | +9,00 € |
+| Quota fissa | 96,00 € | 108,00 € | +12,00 € |
+| **Totale delle voci incluse** | **422,40 €** | **443,40 €** | **+21,00 € (+4,97%)** |
+
 ## Come interpretare lo storico
 
 | Tabella | Informazione conservata |
@@ -192,7 +330,8 @@ in media **+14,51 € al mese**.
 | `energy_offer` | Una anagrafica per `COD_OFFERTA`, con gli zeri iniziali |
 | `energy_offer_version` | Venditore (partita IVA), nome, tipo cliente e offerta, validità commerciale, impronta e XML della singola offerta |
 | `energy_offer_price` | Componenti e sconti della versione, importi decimali, unità, fasce e scaglioni |
-| `energy_import_log` | Tentativo, orari, esito, file, impronta, contatori e messaggio |
+| `energy_market_price` | Indice, mese, prezzo in €/kWh e log dell'ultima modifica |
+| `energy_import_log` | Tipo di importazione, orari, esito, file, impronta, contatori e messaggio |
 
 Una versione compare a partire da `from_catalog_id` e fino **escluso**
 `until_catalog_id`. Un valore finale nullo indica che la versione è ancora
@@ -217,7 +356,7 @@ senza aggiornamenti produce una riga. L'esecuzione termina con codice 0 per
 `imported` o `skipped`, con codice 1 in caso di import fallito.
 
 ```sql
-SELECT started_at, finished_at, file_name, status, read_count, new_count,
+SELECT started_at, finished_at, import_type, file_name, status, read_count, new_count,
        changed_count, unchanged_count, removed_count, returned_count, message
 FROM energy_import_log
 ORDER BY id DESC
@@ -256,6 +395,7 @@ le verifiche del lettore e quelle sulla persistenza usa i due comandi seguenti.
 
 ```bash
 make test Unit EnergyCatalogTest
+make test Unit EnergyPunTest
 make test Unit EnergyImportSqlTest
 ```
 

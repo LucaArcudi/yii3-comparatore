@@ -17,6 +17,9 @@ final readonly class ImportLogReader
     public function getIndex(array $filters = [], string $sort = '-id'): QueryDataReader
     {
         $query = (new Query($this->db))->from('{{%energy_import_log}}');
+        if (isset($filters['import_type'])) {
+            $query->andWhere(['import_type' => $filters['import_type']]);
+        }
         if (isset($filters['status'])) {
             $query->andWhere(['status' => $filters['status']]);
         }
@@ -26,7 +29,7 @@ final readonly class ImportLogReader
 
         $reader = new QueryDataReader(
             query: $query,
-            sort: Sort::only(['id', 'started_at', 'file_name', 'status', 'read_count'])->withOrderString($sort),
+            sort: Sort::only(['id', 'started_at', 'import_type', 'file_name', 'status', 'read_count'])->withOrderString($sort),
         );
 
         if (isset($filters['started_at'])) {
