@@ -27,14 +27,20 @@ l'ultima edizione. Le esecuzioni successive recuperano le nuove edizioni in ordi
 Con il ruolo `ADMIN` apri **Energy → Offerte** per cercare un codice, consultare
 i prezzi e passare da una versione all'altra. **Cataloghi** elenca le edizioni
 acquisite e **Log importazioni** riporta gli esiti delle esecuzioni.
+
+Nel dettaglio di un’offerta apri **Simulazione economica** e inserisci i kWh
+annui in F1, F2 e F3. **Stima spesa** mostra il costo annuo delle voci
+incluse, la media mensile e il dettaglio per fascia. Puoi usare anche una
+[versione storica dell’offerta](docs/energy-import.md#stima-di-una-singola-offerta).
+
 Con almeno due edizioni, apri **Energy → Confronto offerte** e scegli le date.
 La griglia evidenzia le offerte da verificare. Nel dettaglio trovi i valori
 precedenti e successivi, le differenze di prezzo e i percorsi XML.
 
 `docker compose exec -T app ./yii energy:import-pun` popola **Energy → Storico PUN**
-con i prezzi mensili del Portale Offerte. Nel dettaglio del confronto puoi
-simulare l'impatto sullo stesso profilo di consumo con la media storica, un
-prezzo manuale o le sole variazioni di spread e quote fisse. La [guida allo
+con i prezzi mensili del Portale Offerte. Per le offerte indicizzate compatibili
+puoi usare il PUN storico o un valore manuale. Nel confronto puoi anche isolare
+le sole variazioni di spread e quote fisse. La [guida allo
 storico PUN](docs/energy-import.md#storico-pun) descrive il cron dedicato.
 
 Per iniziare da una data precedente, consulta la

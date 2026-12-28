@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Energy\Offer;
 
 use Brick\Math\BigDecimal;
+use Brick\Math\BigRational;
 use DomainException;
 use SimpleXMLElement;
 
@@ -63,12 +64,15 @@ final readonly class OfferComponent
         return $components;
     }
 
-    /** @return array<string, BigDecimal> Importi annui per fascia, senza arrotondamenti. */
-    public function annualCosts(ConsumptionProfile $profile): array
+    /** @return list<OfferCostLine> Una riga per fascia, con l'eventuale indice separato dallo spread. */
+    public function annualCosts(ConsumptionProfile $profile, BigDecimal|BigRational|null $indexPrice = null): array
     {
         $costs = [];
         foreach ($this->rates as $band => $rate) {
-            $costs[$band] = $band === self::ANNUAL ? $rate : $rate->multipliedBy($profile->kwh($band));
+            if ($indexPrice !== null && $this->isSpread) {
+                $costs[] = new OfferCostLine(null, $band, $indexPrice, $profile);
+            }
+            $costs[] = new OfferCostLine($this->name, $band, $rate, $profile);
         }
 
         return $costs;

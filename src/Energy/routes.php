@@ -24,7 +24,7 @@ return [
         ->middleware(RedirectGuestToLoginMiddleware::class)
         ->action(OfferActions\IndexAction::class)
         ->name('energy/offer/index'),
-    Route::get('/energy/offer/view/{id:\d+}')
+    Route::methods([Method::GET, Method::POST], '/energy/offer/view/{id:\d+}')
         ->middleware(RedirectGuestToLoginMiddleware::class)
         ->action(OfferActions\ViewAction::class)
         ->name('energy/offer/view'),

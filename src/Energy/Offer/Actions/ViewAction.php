@@ -7,6 +7,8 @@ namespace App\Energy\Offer\Actions;
 use App\Energy\Offer\OfferPolicy;
 use App\Energy\Offer\OfferPresenter;
 use App\Energy\Offer\OfferReader;
+use App\Energy\Offer\OfferSimulation;
+use App\Energy\Offer\SimulationForm;
 use App\Shared\Data\InputValue;
 use App\Shared\Services\WebActionService;
 use Psr\Http\Message\ResponseInterface;
@@ -22,6 +24,7 @@ final readonly class ViewAction
         WebViewRenderer $viewRenderer,
         private OfferReader $reader,
         private OfferPolicy $policy,
+        private SimulationForm $form,
         private WebActionService $webAction,
     ) {
         $this->viewRenderer = $viewRenderer->withViewPath('@src/Energy/Offer/views');
@@ -56,11 +59,22 @@ final readonly class ViewAction
             }
         }
         $url = '/energy/offer/view/' . $id . '?_return=' . rawurlencode($navigation->backUrl);
+        // Il POST resta sulla versione visualizzata anche se nel frattempo arriva un nuovo catalogo.
+        $currentUrl = $url . '&' . http_build_query(['version' => $versionId, ...$pages]);
+        $simulation = OfferSimulation::fromVersion((string) $row['source_xml']);
+        $form = $this->form->prepare($request, $simulation->index, comparison: false);
+        $estimate = $simulation->canCalculate() && $form['profile'] !== null
+            ? $simulation->calculate($form['profile'], $form['input']->toIndexPrice())
+            : null;
 
         return $this->viewRenderer->render('view', [
             'title' => (string) $row['name'],
             'data' => (new OfferPresenter($row))->toDetailArray(),
             'versionId' => $versionId,
+            'simulation' => $simulation,
+            ...$form,
+            'estimate' => $estimate,
+            'currentUrl' => $currentUrl,
             'prices' => $this->reader->prices($versionId),
             'history' => $this->reader->history($id),
             'pages' => $pages,

@@ -17,6 +17,7 @@ use App\Energy\MarketPrice\PunCsvReader;
 use App\Energy\MarketPrice\PunImporter;
 use App\Energy\Offer\OfferReader;
 use App\Energy\Offer\OfferRepository;
+use App\Energy\Offer\SimulationForm;
 
 return [
     CatalogImporter::class => CatalogImporter::class,
@@ -34,4 +35,5 @@ return [
     PunImporter::class => PunImporter::class,
     OfferReader::class => OfferReader::class,
     OfferRepository::class => OfferRepository::class,
+    SimulationForm::class => SimulationForm::class,
 ];
