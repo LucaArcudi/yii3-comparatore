@@ -20,6 +20,11 @@ use App\Energy\MarketPrice\MarketPriceReader;
 use App\Energy\MarketPrice\MarketPriceRepository;
 use App\Energy\MarketPrice\PunCsvReader;
 use App\Energy\MarketPrice\PunImporter;
+use App\Energy\Municipality\Commands\ImportMunicipalitiesCommand;
+use App\Energy\Municipality\IstatWorkbook;
+use App\Energy\Municipality\MunicipalityImporter;
+use App\Energy\Municipality\MunicipalityReader;
+use App\Energy\Municipality\MunicipalityRepository;
 use App\Energy\Offer\OfferReader;
 use App\Energy\Offer\OfferRepository;
 use App\Energy\Tariff\Commands\ImportTariffsCommand;
@@ -28,6 +33,7 @@ use App\Energy\Tariff\TariffImporter;
 use App\Energy\Tariff\TariffReader;
 use App\Energy\Tariff\TariffRepository;
 use App\Tests\Support\Data\EnergyXml;
+use App\Tests\Support\Data\IstatDownloads;
 use App\Tests\Support\Data\TariffDownloads;
 use Codeception\Attribute\Group;
 use Codeception\Test\Unit;
@@ -67,7 +73,7 @@ final class EnergyImportSqlTest extends Unit
         if (isset($this->transaction)) {
             $this->transaction->rollBack();
         }
-        foreach ([...glob($this->directory . '/*.xml'), ...glob($this->directory . '/*.csv')] as $path) {
+        foreach ([...glob($this->directory . '/*.xml'), ...glob($this->directory . '/*.csv'), ...glob($this->directory . '/*.xlsx')] as $path) {
             unlink($path);
         }
         rmdir($this->directory);
@@ -249,7 +255,7 @@ final class EnergyImportSqlTest extends Unit
         $first = $this->file('20261218', EnergyXml::catalog($a));
         $bad = $this->file('20261219', EnergyXml::catalog(EnergyXml::offer('00001', '0.22'), $b, $b));
         $last = $this->file('20261220', EnergyXml::catalog($a, $b));
-        $command = new CommandTester(new ImportCommand($this->importer));
+        $command = new CommandTester(new ImportCommand($this->importer, $this->townImporter(new IstatDownloads())));
         $result = $command->execute(['files' => [$first, $bad, $last]], ['capture_stderr_separately' => true]);
 
         self::assertSame(1, $result);
@@ -463,6 +469,79 @@ final class EnergyImportSqlTest extends Unit
         self::assertSame([], $rates->supplements);
         self::assertTrue($rates->values['pd']->isZero());
         self::assertSame(19, $this->countRows("energy_tariff WHERE source = 'portal'"));
+    }
+
+    public function testDailyCatalogRefreshesIstatOnlyWhenDueAndRetriesFailuresIndependently(): void
+    {
+        $http = new IstatDownloads();
+        $towns = $this->townImporter($http);
+        $reader = new MunicipalityReader($this->db);
+        $catalog = new CatalogImporter(
+            $this->db,
+            new CatalogRepository($this->db),
+            new OfferReader($this->db),
+            new OfferRepository($this->db),
+            new ImportLogRepository($this->db),
+            new CatalogXmlReader(),
+            new OfferPortal($http),
+        );
+        $command = new CommandTester(new ImportCommand($catalog, $towns));
+        $path = $this->file('20261218', EnergyXml::catalog(EnergyXml::offer('00001')));
+        self::assertSame(0, $command->execute(['files' => [$path]]));
+        self::assertSame(0, $http->downloads);
+        $http->content = IstatDownloads::workbook(count: 20);
+        self::assertSame(1, $command->execute([]));
+        self::assertSame(1, $this->countRows('energy_catalog'));
+        self::assertNull($reader->latestCheck());
+        self::assertSame(1, $this->countRows("energy_import_log WHERE import_type = 'istat' AND status = 'failed'"));
+        $http->content = IstatDownloads::workbook();
+        self::assertSame(0, $command->execute([]));
+        self::assertSame(7001, $this->countRows('energy_municipality'));
+        self::assertSame('Regione', $reader->find('001001')?->regionName);
+        self::assertSame(['Agliè (TO) · 001001'], $reader->suggestions('Agli'));
+        self::assertSame(['Agliè (TO) · 001001'], $reader->suggestions('001001'));
+        self::assertSame([], $reader->suggestions('%_'));
+        self::assertSame(0, $command->execute([]));
+        self::assertSame(2, $http->downloads);
+        $this->db->createCommand("UPDATE energy_import_log SET finished_at = '2020-01-01' WHERE import_type = 'istat'")->execute();
+        self::assertSame(0, $command->execute([]));
+        self::assertSame(3, $http->downloads);
+        self::assertSame(1, $this->countRows("energy_import_log WHERE import_type = 'istat' AND status = 'skipped' AND unchanged_count = 7001"));
+    }
+
+    public function testIstatLocalCorrectionsAndRetirementsAreAtomic(): void
+    {
+        $http = new IstatDownloads();
+        $importer = $this->townImporter($http);
+        $reader = new MunicipalityReader($this->db);
+        $path = $this->directory . '/comuni.xlsx';
+        file_put_contents($path, IstatDownloads::workbook());
+        $command = new CommandTester(new ImportMunicipalitiesCommand($importer));
+        self::assertSame(0, $command->execute(['file' => $path]));
+        self::assertSame(0, $http->downloads);
+        $http->content = IstatDownloads::workbook('Nuovo', '008002');
+        $log = $importer->run();
+        self::assertSame([1, 1, 1, 6999], [$log->new, $log->changed, $log->removed, $log->unchanged]);
+        self::assertNull($reader->find('008001'));
+        self::assertSame('Nuovo', $reader->find('001001')?->name);
+        $http->content = IstatDownloads::workbook(last: '001001');
+        self::assertSame(ImportLogEntity::FAILED, $importer->run()->status);
+        self::assertSame('Nuovo', $reader->find('001001')?->name);
+        self::assertSame(1, $importer->run($path)->returned);
+        self::assertNotNull($reader->find('008001'));
+        self::assertSame(7001, $this->countRows('energy_municipality WHERE active = 1'));
+    }
+
+    private function townImporter(IstatDownloads $http): MunicipalityImporter
+    {
+        return new MunicipalityImporter(
+            $this->db,
+            new MunicipalityRepository($this->db),
+            new MunicipalityReader($this->db),
+            new ImportLogRepository($this->db),
+            new IstatWorkbook(),
+            $http,
+        );
     }
 
     private function tariffImporter(TariffDownloads $http): TariffImporter

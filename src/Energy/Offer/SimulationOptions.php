@@ -13,6 +13,7 @@ final readonly class SimulationOptions
      * @param array<string, string> $optionalCharges
      * @param array<string, OfferDiscount> $confirmations
      * @param list<string> $energyChoices
+     * @param list<string> $optionalEnergyPrices Prezzi 04 quando nessuno di essi è standard.
      * @param list<string> $powerChoices
      * @param array<string,list<string>> $tariffChoices
      * @param list<string> $tariffSupplements
@@ -32,6 +33,7 @@ final readonly class SimulationOptions
         public array $tariffChoices = [],
         public ?string $tariffDate = null,
         public array $tariffSupplements = [],
+        public array $optionalEnergyPrices = [],
     ) {}
 
     /**
@@ -45,11 +47,20 @@ final readonly class SimulationOptions
         $power = $tiers = $periods = $needsStart = $standardEnergy = false;
         $charges = $confirmations = $energyChoices = $powerChoices = [];
         $energyAreas = [];
+        $standardPrice = false;
+        $optionalPrices = [];
         foreach ($components as $component) {
             $option = $component->option;
             $hasPower = isset($component->rates[OfferComponent::POWER]);
             if ($component->canPriceEnergy()) {
                 $energyAreas[$component->area] = true;
+                if ($component->area === '04') {
+                    if ($option === null) {
+                        $standardPrice = true;
+                    } else {
+                        $optionalPrices[] = $option;
+                    }
+                }
             }
             if ($option === null) {
                 $power = $power || $hasPower;
@@ -104,6 +115,7 @@ final readonly class SimulationOptions
             tariffChoices: $choices,
             tariffDate: $date,
             tariffSupplements: array_values(array_unique($supplements)),
+            optionalEnergyPrices: $standardPrice ? [] : array_values(array_unique($optionalPrices)),
         );
     }
 

@@ -1760,6 +1760,64 @@
         showActiveFields();
     });
 
+    const comparator = document.getElementById('energy-comparator');
+    if (comparator instanceof HTMLFormElement) {
+        const { customer, contract, municipality } = comparator.elements;
+        const residence = comparator.querySelector('[data-residence]');
+        const groups = comparator.querySelectorAll('[data-contract-fields]');
+        const updateProfile = () => {
+            residence.hidden = customer.value !== '01';
+            residence.disabled = residence.hidden;
+            groups.forEach((group) => {
+                group.hidden = !group.dataset.contractFields.split(' ').includes(contract.value);
+                group.disabled = group.hidden;
+                const title = group.dataset[contract.value];
+                if (title) {
+                    group.querySelector('label').textContent = title;
+                }
+            });
+        };
+        customer.addEventListener('change', updateProfile);
+        contract.addEventListener('change', updateProfile);
+        updateProfile();
+
+        const towns = document.getElementById('energy-towns');
+        let timer;
+        municipality.addEventListener('input', () => {
+            clearTimeout(timer);
+            towns.replaceChildren();
+            const prefix = municipality.value.trim();
+            if (prefix.length < 2 || prefix.includes(' · ')) {
+                return;
+            }
+            timer = setTimeout(async () => {
+                try {
+                    const response = await fetch('/energy/comparator/municipalities?q=' + encodeURIComponent(prefix));
+                    if (!response.ok) {
+                        return;
+                    }
+                    const labels = await response.json();
+                    if (municipality.value.trim() === prefix) {
+                        towns.replaceChildren(...labels.map((label) => new Option(label, label)));
+                    }
+                } catch {
+                    // Si può comunque inserire il codice ISTAT a sei cifre.
+                }
+            }, 180);
+        });
+
+        // Il componente Grid genera link GET. Reinvia il profilo in POST senza inserirlo nell'URL.
+        document.querySelectorAll('#results .app-admin-grid__pager a').forEach((link) => {
+            link.addEventListener('click', (event) => {
+                event.preventDefault();
+                const original = comparator.action;
+                comparator.action = link.href + '#results';
+                comparator.requestSubmit();
+                comparator.action = original;
+            });
+        });
+    }
+
     initDatePickers();
 
     document.querySelectorAll(FORM_SELECTOR).forEach((form) => {

@@ -52,8 +52,8 @@ final readonly class OfferPresenter
             'offer_type' => $this->offerType(),
             'single_band' => (string) $xml->TipoPrezzo?->TIPOLOGIA_FASCE === '01',
             'description' => trim((string) $xml->DettaglioOfferta?->DESCRIZIONE) ?: '–',
-            'activation' => $this->activation($xml),
-            'payment' => $this->payment($xml),
+            'activation' => self::activation($xml),
+            'payment' => self::payment($xml),
             'valid_from' => CatalogPresenter::date((string) $this->data['valid_from'], true),
             'valid_to' => CatalogPresenter::date((string) $this->data['valid_to'], true),
             'observed_from' => CatalogPresenter::date((string) $this->data['observed_from']),
@@ -63,7 +63,7 @@ final readonly class OfferPresenter
         ];
     }
 
-    private function activation(SimpleXMLElement $xml): string
+    public static function activation(SimpleXMLElement $xml): string
     {
         $channels = [];
         /** @var SimpleXMLElement $group */
@@ -85,7 +85,7 @@ final readonly class OfferPresenter
         return $channels === [] ? '–' : implode(' · ', $channels);
     }
 
-    private function payment(SimpleXMLElement $xml): string
+    public static function payment(SimpleXMLElement $xml): string
     {
         $methods = [];
         /** @var SimpleXMLElement $method */

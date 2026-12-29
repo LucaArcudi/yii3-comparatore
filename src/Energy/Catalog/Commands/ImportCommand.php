@@ -6,6 +6,7 @@ namespace App\Energy\Catalog\Commands;
 
 use App\Energy\Catalog\CatalogImporter;
 use App\Energy\ImportLog\ImportLogEntity;
+use App\Energy\Municipality\MunicipalityImporter;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
@@ -17,8 +18,10 @@ use Symfony\Component\Console\Output\OutputInterface;
 #[AsCommand(name: 'energy:import', description: 'Importa i cataloghi elettrici del mercato libero dal Portale Offerte o da file locali')]
 final class ImportCommand extends Command
 {
-    public function __construct(private readonly CatalogImporter $importer)
-    {
+    public function __construct(
+        private readonly CatalogImporter $importer,
+        private readonly MunicipalityImporter $municipalities,
+    ) {
         parent::__construct();
     }
 
@@ -35,7 +38,16 @@ final class ImportCommand extends Command
         $files = $input->getArgument('files');
         $count = $input->getOption('expected-count');
         $expected = $count === null ? null : (int) filter_var($count, FILTER_VALIDATE_INT);
-        foreach ($this->importer->run($files, $expected) as $log) {
+        $logs = $this->importer->run($files, $expected);
+        // Il cron controlla anche ISTAT. I file locali restano utilizzabili offline.
+        if ($files === [] && $expected === null) {
+            $update = $this->municipalities->refreshIfDue();
+            if ($update !== null) {
+                $logs[] = $update;
+            }
+        }
+        $status = self::SUCCESS;
+        foreach ($logs as $log) {
             $message = $log->message ?? sprintf(
                 'Lette %d, nuove %d, modificate %d, invariate %d, uscite %d, rientrate %d.',
                 $log->read,
@@ -52,10 +64,10 @@ final class ImportCommand extends Command
                 OutputInterface::OUTPUT_RAW,
             );
             if ($failed) {
-                return self::FAILURE;
+                $status = self::FAILURE;
             }
         }
 
-        return self::SUCCESS;
+        return $status;
     }
 }

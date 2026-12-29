@@ -79,6 +79,9 @@ if ($options->tariffDate !== null) {
 if ($options->onlyCommercialEnergy) {
     $body .= Html::div(Translate::t('Il venditore ha classificato le sole voci a consumo utilizzabili come commercializzazione (02). Verifica nelle sue descrizioni se coprono il prezzo dell’energia.'), ['class' => 'alert alert-warning']);
 }
+if ($options->optionalEnergyPrices !== [] && $options->energyChoices === []) {
+    $body .= Html::div(Translate::t('Il prezzo energia (04) è opzionale. Verifica quali voci coprono il consumo prima di confrontare la stima.'), ['class' => 'alert alert-warning']);
+}
 $controls .= Html::div(TextInput::render(
     name: 'power',
     label: Translate::t('Potenza impegnata (kW)'),

@@ -7,6 +7,7 @@ use App\Energy\Catalog\CatalogReader;
 use App\Energy\Catalog\CatalogRepository;
 use App\Energy\Catalog\CatalogXmlReader;
 use App\Energy\Catalog\OfferPortal;
+use App\Energy\Comparator\OfferComparator;
 use App\Energy\ImportLog\ImportLogReader;
 use App\Energy\ImportLog\ImportLogRepository;
 use App\Energy\Inspection\InspectionComparator;
@@ -15,6 +16,10 @@ use App\Energy\MarketPrice\MarketPriceReader;
 use App\Energy\MarketPrice\MarketPriceRepository;
 use App\Energy\MarketPrice\PunCsvReader;
 use App\Energy\MarketPrice\PunImporter;
+use App\Energy\Municipality\IstatWorkbook;
+use App\Energy\Municipality\MunicipalityImporter;
+use App\Energy\Municipality\MunicipalityReader;
+use App\Energy\Municipality\MunicipalityRepository;
 use App\Energy\Offer\OfferReader;
 use App\Energy\Offer\OfferRepository;
 use App\Energy\Offer\SimulationForm;
@@ -29,6 +34,7 @@ return [
     CatalogRepository::class => CatalogRepository::class,
     CatalogXmlReader::class => CatalogXmlReader::class,
     OfferPortal::class => OfferPortal::class,
+    OfferComparator::class => OfferComparator::class,
     ImportLogReader::class => ImportLogReader::class,
     ImportLogRepository::class => ImportLogRepository::class,
     InspectionComparator::class => InspectionComparator::class,
@@ -37,6 +43,10 @@ return [
     MarketPriceRepository::class => MarketPriceRepository::class,
     PunCsvReader::class => PunCsvReader::class,
     PunImporter::class => PunImporter::class,
+    IstatWorkbook::class => IstatWorkbook::class,
+    MunicipalityImporter::class => MunicipalityImporter::class,
+    MunicipalityReader::class => MunicipalityReader::class,
+    MunicipalityRepository::class => MunicipalityRepository::class,
     OfferReader::class => OfferReader::class,
     OfferRepository::class => OfferRepository::class,
     SimulationForm::class => SimulationForm::class,

@@ -9,6 +9,7 @@ use App\Core\Permission\PermissionPolicy;
 use App\Core\Role\RolePolicy;
 use App\Core\User\UserPolicy;
 use App\Energy\Catalog\CatalogPolicy;
+use App\Energy\Comparator\ComparatorPolicy;
 use App\Energy\ImportLog\ImportLogPolicy;
 use App\Energy\Inspection\InspectionPolicy;
 use App\Energy\MarketPrice\MarketPricePolicy;
@@ -68,6 +69,13 @@ final readonly class NavigationProvider
                         'icon' => 'fa-solid fa-bolt',
                         'url' => '/energy/offer',
                         'policyClass' => OfferPolicy::class,
+                        '_children' => [],
+                    ],
+                    [
+                        'name' => Translate::t('Comparatore'),
+                        'icon' => 'fa-solid fa-ranking-star',
+                        'url' => '/energy/comparator',
+                        'policyClass' => ComparatorPolicy::class,
                         '_children' => [],
                     ],
                     [

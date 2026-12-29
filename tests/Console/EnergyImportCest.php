@@ -14,6 +14,7 @@ final class EnergyImportCest
         $tester->seeInShellOutput('energy:import');
         $tester->seeInShellOutput('energy:import-pun');
         $tester->seeInShellOutput('energy:import-tariffs');
+        $tester->seeInShellOutput('energy:import-municipalities');
         $tester->dontSeeInShellOutput('energy:compare');
         $tester->runApp('energy:import --help');
         $tester->seeInShellOutput('--expected-count');
@@ -22,5 +23,7 @@ final class EnergyImportCest
         $tester->runApp('energy:import-tariffs --help');
         $tester->seeInShellOutput('--tutela');
         $tester->seeInShellOutput('--date');
+        $tester->runApp('energy:import-municipalities --help');
+        $tester->seeInShellOutput('Elenco-comuni-italiani.xlsx');
     }
 }

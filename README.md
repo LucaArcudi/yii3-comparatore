@@ -28,6 +28,15 @@ Con il ruolo `ADMIN` apri **Energy → Offerte** per cercare un codice, consulta
 i prezzi e passare da una versione all'altra. **Cataloghi** elenca le edizioni
 acquisite e **Log importazioni** riporta gli esiti delle esecuzioni.
 
+In **Energy → Comparatore** scegli il comune, il tipo di cliente e l’operazione.
+Inserisci potenza e consumi annui per confrontare le offerte disponibili.
+Puoi indicare il contratto attuale per stimare il risparmio sulle voci
+confrontabili. La stima esclude rete, oneri di sistema, accise e IVA.
+Il cron di `energy:import` carica anche i [comuni ISTAT](docs/energy-import.md#comuni-istat)
+al primo avvio e li ricontrolla ogni sette giorni.
+La [guida al comparatore](docs/energy-import.md#comparatore) spiega come
+scegliere la versione del contratto e interpretare i requisiti del venditore.
+
 Nel dettaglio di un’offerta apri **Simulazione economica** e inserisci i kWh
 annui in F1, F2 e F3. Inserisci anche la potenza impegnata in kW se richiesta
 e scegli le opzioni e gli sconti applicabili. Consulta le **Descrizioni del

@@ -35,6 +35,11 @@ final readonly class OfferSimulation
     public static function fromVersion(string $xml, ?TariffRates $tariffs = null): self
     {
         $offer = new SimpleXMLElement($xml, LIBXML_NONET, false, CatalogXmlReader::XML_NAMESPACE);
+        return self::fromOffer($offer, $tariffs);
+    }
+
+    public static function fromOffer(SimpleXMLElement $offer, ?TariffRates $tariffs = null): self
+    {
         $descriptions = new OfferDescriptions($offer);
         $code = trim((string) $offer->IdentificativiOfferta?->COD_OFFERTA);
         $type = trim((string) $offer->DettaglioOfferta?->TIPO_OFFERTA);
