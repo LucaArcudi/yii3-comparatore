@@ -6,9 +6,9 @@ namespace App\Tests\Unit;
 
 use App\Energy\Catalog\OfferPortal;
 use App\Energy\Inspection\ImpactSimulation;
-use App\Energy\Inspection\InspectionResult;
 use App\Energy\MarketPrice\PunCsvReader;
 use App\Energy\MarketPrice\PunHistory;
+use App\Energy\Offer\OfferSimulation;
 use App\Energy\Offer\SimulationInput;
 use App\Tests\Support\Data\EnergyXml;
 use Brick\Math\BigDecimal;
@@ -76,13 +76,56 @@ final class EnergyPunTest extends Unit
         foreach ([
             ['01', '', true],
             ['12', '<ALTRO>PUN INDEX GME</ALTRO><COEFFICIENTE>1.0</COEFFICIENTE>', true],
-            ['12', '<ALTRO>Altro indice</ALTRO>', false],
+            ['12', EnergyXml::PUN_DESCRIPTION, true],
+            ['12', "<ALTRO>Il PUN è il prezzo di riferimento per l'acquisto dell'energia in Italia.</ALTRO>", true],
+            ['12', "<ALTRO>Il PUN  Index\nGME è il prezzo di riferimento per l’acquisto dell’energia in Italia</ALTRO>", true],
+            ['12', '<ALTRO>PUN Index GME + 0,015 €/kWh</ALTRO>', true],
+            ['12', str_replace('</ALTRO>', ' Si applica un tetto.</ALTRO>', EnergyXml::PUN_DESCRIPTION), true],
+            ['12', EnergyXml::PUN_DESCRIPTION . '<COEFFICIENTE>1.1</COEFFICIENTE>', false],
+            ['08', EnergyXml::PUN_DESCRIPTION, true],
+            ['12', '<ALTRO>Altro indice</ALTRO>', true],
             ['01', '<COEFFICIENTE>1.1</COEFFICIENTE>', false],
-            ['08', '<ALTRO>PUN</ALTRO>', false],
+            ['08', '<ALTRO>PUN</ALTRO>', true],
+            ['08', '', true],
+            ['99', '<ALTRO>PUN</ALTRO>', false],
+            ['05', '<ALTRO>PUN Index GME</ALTRO>', false],
         ] as [$code, $extra, $allowed]) {
             $xml = EnergyXml::indexed('01', $spread, $code, $extra);
-            $simulation = ImpactSimulation::fromVersions($xml, $xml, new InspectionResult('unchanged'));
-            self::assertSame($allowed, $simulation->index->allowsPunHistory());
+            $simulation = ImpactSimulation::fromVersions($xml, $xml);
+            self::assertSame($allowed, $simulation->index->allowsPunHistory(), $code . ' ' . $extra);
+        }
+    }
+
+    public function testConsumptionChargeFollowsCodesEvenWhenItsDescriptionChanges(): void
+    {
+        $profile = (new SimulationInput(new Validator()))->toProfile();
+        $index = BigDecimal::of('0.1');
+        foreach ([
+            ['Contributo al consumo', '0.022', 1220],
+            ['Importo aggiuntivo', '0.022', 1220],
+            ['Contributo al consumo azzerato', '0', 1000],
+            ['Sarà fatturato al cliente un contributo al consumo a maggiorazione del PUN Index GME.', '0.021', 1210],
+            ['Non sarà fatturato al cliente alcun contributo al consumo a maggiorazione del PUN Index GME.', '0', 1000],
+        ] as [$description, $rate, $expected]) {
+            $part = EnergyXml::component('Contributo al consumo', ['01' => $rate]);
+            $part = str_replace('</NOME>', "</NOME><DESCRIZIONE>$description</DESCRIZIONE>", $part);
+            $offer = OfferSimulation::fromVersion(EnergyXml::indexed('01', $part, extra: EnergyXml::PUN_DESCRIPTION));
+            self::assertTrue($offer->canCalculate());
+            $result = $offer->calculate($profile, $index);
+            self::assertSame([null, 'Contributo al consumo'], array_column($result->lines, 'component'));
+            self::assertTrue($result->total->isEqualTo($expected));
+        }
+
+        $part = EnergyXml::component('Contributo al consumo', ['01' => '0.02']);
+        $part = str_replace('</NOME>', '</NOME><DESCRIZIONE>Contributo al consumo</DESCRIZIONE>', $part);
+        foreach ([
+            str_replace('<MACROAREA>04', '<MACROAREA>99', $part),
+            str_replace('<TIPOLOGIA>01', '<TIPOLOGIA>99', $part),
+            $part . $part,
+            EnergyXml::component('Opzione Verde', ['01' => '0.003'], area: '06', type: '02'),
+        ] as $invalid) {
+            $offer = OfferSimulation::fromVersion(EnergyXml::indexed('01', $invalid, extra: EnergyXml::PUN_DESCRIPTION));
+            self::assertFalse($offer->canCalculate());
         }
     }
 
@@ -138,7 +181,7 @@ final class EnergyPunTest extends Unit
         $history = new PunHistory((new PunCsvReader())->read("AnnoMese;PUN (€/kWh)\n202401;0.1\n202402;0.1\n202403;0.105"));
         $price = $history->average('2024-01', '2024-03');
         $xml = EnergyXml::indexed('01', EnergyXml::component('Spread', ['01' => '0']));
-        $simulation = ImpactSimulation::fromVersions($xml, $xml, new InspectionResult('unchanged'));
+        $simulation = ImpactSimulation::fromVersions($xml, $xml);
         $input = (new SimulationInput(new Validator()))->fill(['f1' => '1', 'f2' => '1', 'f3' => '1']);
         $result = $simulation->calculate($input->toProfile(), $price);
         self::assertTrue($result->total->before->isEqualTo('0.305'));

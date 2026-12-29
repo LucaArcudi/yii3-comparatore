@@ -18,6 +18,10 @@ use App\Energy\MarketPrice\PunImporter;
 use App\Energy\Offer\OfferReader;
 use App\Energy\Offer\OfferRepository;
 use App\Energy\Offer\SimulationForm;
+use App\Energy\Tariff\TariffCsvReader;
+use App\Energy\Tariff\TariffImporter;
+use App\Energy\Tariff\TariffReader;
+use App\Energy\Tariff\TariffRepository;
 
 return [
     CatalogImporter::class => CatalogImporter::class,
@@ -36,4 +40,8 @@ return [
     OfferReader::class => OfferReader::class,
     OfferRepository::class => OfferRepository::class,
     SimulationForm::class => SimulationForm::class,
+    TariffCsvReader::class => TariffCsvReader::class,
+    TariffImporter::class => TariffImporter::class,
+    TariffReader::class => TariffReader::class,
+    TariffRepository::class => TariffRepository::class,
 ];

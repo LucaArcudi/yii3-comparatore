@@ -29,8 +29,11 @@ i prezzi e passare da una versione all'altra. **Cataloghi** elenca le edizioni
 acquisite e **Log importazioni** riporta gli esiti delle esecuzioni.
 
 Nel dettaglio di un’offerta apri **Simulazione economica** e inserisci i kWh
-annui in F1, F2 e F3. **Stima spesa** mostra il costo annuo delle voci
-incluse, la media mensile e il dettaglio per fascia. Puoi usare anche una
+annui in F1, F2 e F3. Inserisci anche la potenza impegnata in kW se richiesta
+e scegli le opzioni e gli sconti applicabili. Consulta le **Descrizioni del
+venditore** prima di confermare i requisiti personalizzati. **Stima spesa** mostra
+il costo dei primi dodici mesi per le voci incluse, la media mensile e il
+dettaglio per fascia. Puoi usare anche una
 [versione storica dell’offerta](docs/energy-import.md#stima-di-una-singola-offerta).
 
 Con almeno due edizioni, apri **Energy → Confronto offerte** e scegli le date.
@@ -39,9 +42,17 @@ precedenti e successivi, le differenze di prezzo e i percorsi XML.
 
 `docker compose exec -T app ./yii energy:import-pun` popola **Energy → Storico PUN**
 con i prezzi mensili del Portale Offerte. Per le offerte indicizzate compatibili
-puoi usare il PUN storico o un valore manuale. Nel confronto puoi anche isolare
-le sole variazioni di spread e quote fisse. La [guida allo
+puoi usare il PUN storico o un valore manuale. Il simulatore riconosce
+il PUN trimestrale, bimestrale e mensile dal codice XML. Nel confronto puoi anche isolare
+le variazioni delle [voci del venditore](docs/energy-import.md#potenza-sconti-e-prezzi-a-scaglioni) a parità di indice. La [guida allo
 storico PUN](docs/energy-import.md#storico-pun) descrive il cron dedicato.
+
+Dopo la migrazione `M202612280001EnergyTariff` e l’import dei cataloghi,
+`docker compose exec -T app ./yii energy:import-tariffs` carica i parametri
+per dispacciamento, mercato della capacità e componenti regolate. Se PD o PPE
+mancano nel CSV del Portale, lo stesso [cron delle tariffe](docs/energy-import.md#tariffe-elettriche)
+li recupera da ARERA per il trimestre dell’edizione e riprova le date incomplete.
+Rete, oneri generali e imposte restano fuori dalla simulazione.
 
 Per iniziare da una data precedente, consulta la
 [guida Energy](docs/energy-import.md) prima del primo avvio.

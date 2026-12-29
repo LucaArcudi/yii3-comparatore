@@ -102,10 +102,89 @@ In **Energy → Log importazioni** seleziona **Tipo importazione → Storico PUN
 Verifica l'esito, il periodo e i conteggi nel dettaglio. In caso di errore
 puoi ripetere lo stesso comando. Il cron di `energy:import` resta invariato.
 
+## Tariffe elettriche
+
+Dopo la migrazione `M202612280001EnergyTariff`, esegui il comando dopo
+l’importazione dei cataloghi. Le offerte già presenti restano utilizzabili.
+
+```bash
+docker compose exec -T app ./yii energy:import-tariffs
+```
+
+Il comando scarica dal [Portale Offerte](https://www.ilportaleofferte.it/portaleOfferte/it/open-data.page)
+il CSV **Offerte Mercato Libero → Elettrico → Parametri** per l’ultima edizione,
+per le date senza parametri e per quelle senza PD o PPE. Controlla **Energy → Log
+importazioni → Tariffe elettriche**. Ogni data ha un log e una transazione.
+Il codice di uscita è 1 se almeno un import fallisce. Si possono ritentare le
+date mancanti con lo stesso comando. Un’esecuzione senza cataloghi lo segnala
+e termina senza scaricare dati.
+
+Una rettifica modifica solo i parametri il cui prezzo o la cui fonte sono cambiati.
+Il log registra il nome e l’impronta del CSV del Portale, il file ARERA consultato
+e la provenienza delle integrazioni. Un parametro obbligatorio mancante, un prezzo
+non valido, un duplicato o la perdita di una voce già importata interrompono
+l’import di quella data. Per ricontrollare una data precisa o usare un file
+locale con il nome originale puoi eseguire uno dei due comandi seguenti.
+
+```bash
+docker compose exec -T app ./yii energy:import-tariffs --date=2026-12-25
+docker compose exec -T app ./yii energy:import-tariffs runtime/PO_Parametri_Mercato_Libero_E_20261225.csv
+```
+
+### Produzione
+
+Dopo il deploy, dalla directory del progetto, esegui il primo caricamento.
+
+```bash
+cd /opt/yii3-comparatore
+docker compose --env-file .env.prod -f docker/prod/compose.yml -f docker/prod/compose.local.yml exec -T app ./yii energy:import-tariffs
+```
+
+Programma il controllo dopo i cataloghi. Con le offerte alle 07:15 e il
+PUN alle 07:30, un esempio di riga per lo stesso crontab è
+
+```cron
+45 7 * * * cd /opt/yii3-comparatore && /usr/bin/docker compose --env-file .env.prod -f docker/prod/compose.yml -f docker/prod/compose.local.yml exec -T app ./yii energy:import-tariffs
+```
+
+### Aggiornamento trimestrale di PD e PPE
+
+**Basta il cron giornaliero delle tariffe.** I prezzi espliciti del Portale
+hanno la precedenza, anche quando valgono zero. Se manca il prezzo di
+dispacciamento di maggior tutela (PD) o la perequazione (PPE), il comando
+cerca il collegamento al foglio Excel nelle [condizioni economiche ARERA](https://www.arera.it/consumatori/valori-della-materia-energia-per-il-servizio-di-maggior-tutela).
+Scarica il file una volta per esecuzione, anche se deve elaborare più date.
+Il server deve poter raggiungere `www.arera.it` via HTTPS. L’immagine Docker
+include già l’estensione PHP Phar per la lettura del file.
+
+Il trimestre dipende dalla data del catalogo. Il comando verifica il nome
+e il titolo del foglio, cerca le colonne PD e PPE nella quota energia in
+€/kWh e controlla che i prezzi coincidano per residenti e non residenti.
+Conserva il segno della PPE. Per esempio, nel [foglio ottobre–dicembre 2026](https://www.arera.it/fileadmin/area_operatori/prezzi_e_tariffe/E2026-smt.xlsx)
+il PD è **0,017730 €/kWh** e la PPE è **−0,010270 €/kWh**. Il dettaglio
+delle simulazioni indica la fonte delle voci integrate.
+
+Se il trimestre tarda a uscire o il file cambia formato, il log riporta un
+avviso. I parametri validi del Portale vengono salvati e i prezzi già acquisiti
+per quella data sono preservati. La [tabella SEN](../src/Energy/Tariff/resources/tutela.csv)
+copre come riserva il solo quarto trimestre 2026. Se un prezzo resta assente,
+la stima risulta parziale per le offerte che lo richiedono. Il cron riprova le
+edizioni incomplete anche dopo l’arrivo di nuovi cataloghi. Per riesaminare
+una specifica edizione già completa dopo una rettifica usa `--date`.
+
+**Importazione da file.** Passando il CSV del Portale come argomento, il
+comando lavora senza rete. L’opzione facoltativa `--tutela=/app/runtime/tutela.csv`
+sostituisce la ricerca ARERA e la tabella SEN con un CSV locale per quella
+esecuzione. Il file deve avere intestazione `dal,al,pd,ppe`, date `AAAA-MM-GG`
+inclusive senza sovrapposizioni e prezzi in €/kWh col punto decimale.
+Lascia il cron senza questa opzione per mantenere l’aggiornamento automatico.
+
 ## Consultazione
 
 Dal menu **Energy** puoi consultare i dati già importati in MySQL. Le pagine
-sono di sola lettura. I due comandi di importazione sono indipendenti.
+sono di sola lettura. I parametri vengono letti dalla stessa base MySQL
+senza chiamate di rete durante la simulazione. Si applicano i permessi della
+scheda aperta. Lo storico PUN mantiene il proprio permesso.
 
 MySQL conserva in UTC gli orari di importazione. Per un avvio alle 07:15
 italiane troverai `06:15` in inverno e `05:15` in estate. I cataloghi e i log
@@ -197,6 +276,19 @@ Il comando di importazione e la sua pianificazione rimangono invariati.
 
 ## Simulazione economica
 
+### Fonti ufficiali e perimetro della simulazione
+
+Per le edizioni di dicembre 2026 abbiamo verificato le seguenti fonti.
+
+- [Specifiche di trasmissione SII v5.1 del 23 dicembre 2026](https://siiportale.acquirenteunico.it/documents/11387888/11426817/Funzionamento+e+Specifiche+del+Processo+di+Trasmissione+Offerte+Mercato+Retail_v5.1.pdf/efd39367-4e31-880e-4be0-7c9f4b1dedd1?t=1798067195321&download=true) (§7.1, pp. 52–62). Definiscono il significato dei codici e i vincoli tra campi.
+- [Schemi XSD v5.0 e archivio delle specifiche](https://siiportale.acquirenteunico.it/processi/trasversali/mercato-retail). Gli schemi indicano tipi, ripetizioni e valori ammessi nei flussi dei venditori. Il simulatore legge i frammenti Open Data già importati.
+- [Regole di calcolo v4.4 del 23 dicembre 2026](https://www.ilportaleofferte.it/portaleOfferte/resources/cms/documents/b943924c94e11c905fd24042726275d1.pdf#page=27) (§3.5). Il Portale usa quotazioni a termine. Qui si simula un profilo personale con indice storico o manuale, limitatamente alle voci supportate del venditore.
+
+Prima di aggiornare le regole controlla le date di applicazione e le nuove
+versioni nelle pagine [Mercato Retail](https://siiportale.acquirenteunico.it/processi/trasversali/mercato-retail)
+e [Calcolo della spesa](https://www.ilportaleofferte.it/portaleOfferte/it/calcolo-bolletta-gas-luce-formula-energia-stima-consumi.page).
+Un testo diverso resta visibile nel confronto XML anche quando non cambia il calcolo.
+
 ### Stima di una singola offerta
 
 Apri **Energy → Offerte**, scegli l’offerta e premi **Simulazione economica**
@@ -204,13 +296,13 @@ in alto nella scheda. Basta un solo catalogo. Per usare condizioni precedenti
 apri prima la versione desiderata in **Storico versioni**. Il modulo mantiene
 la versione visualizzata anche se nel frattempo viene importato un altro catalogo.
 
-Inserisci i kWh annui in F1, F2 e F3 e premi **Stima spesa**. Il riepilogo
+Inserisci i kWh annui in F1, F2 e F3, completa il profilo e premi **Stima spesa**. Il riepilogo
 mostra il costo annuo delle voci incluse e la media mensile, ottenuta dividendo
 il costo annuo per 12 prima dell’arrotondamento ai centesimi. La griglia riporta
-prezzo unitario, consumo e costo annuo per ciascuna voce e fascia.
+prezzo unitario, quantità e costo annuo per ciascuna voce e fascia.
 
-- A **prezzo fisso** vengono considerate tutte le componenti supportate della
-  versione, anche se mancano in altre edizioni.
+- A **prezzo fisso** vengono considerate le componenti standard e le opzioni
+  selezionate della versione, anche se mancano in altre edizioni.
 - Per un’offerta **indicizzata** occorre un valore dell’indice. Scegli il
   [PUN storico](#offerte-indicizzate) quando disponibile oppure inserisci
   un valore in €/kWh. Zero è una scelta esplicita. Il campo vuoto non produce
@@ -219,8 +311,8 @@ prezzo unitario, consumo e costo annuo per ciascuna voce e fascia.
   fisse, manca il prezzo a consumo necessario per stimare la spesa.
 
 Ad esempio, per 3.000 kWh annui a 0,150 €/kWh e un canone annuo di 96 €,
-la stima è **546 € all’anno**, in media **45,50 € al mese**. Sono esclusi
-dispacciamento, perdite e costi di rete, imposte e altri oneri di bolletta.
+il subtotale di queste due voci è **546 € all’anno**, in media **45,50 € al mese**.
+Le eventuali componenti di dispacciamento e regolate si aggiungono in griglia.
 
 Servono `ENERGY_OFFER_ACCESS` e `ENERGY_OFFER_VIEW_ALL`. Il PUN storico
 richiede anche `ENERGY_MARKET_PRICE_ACCESS`. Per simulare una singola offerta
@@ -233,15 +325,19 @@ le edizioni, puoi stimare quanto cambia la spesa annua applicando le due
 versioni allo stesso profilo. Le date selezionano le condizioni da simulare.
 La distanza tra i cataloghi non cambia il periodo di calcolo.
 
-Inserisci i kWh annui in F1, F2 e F3 e premi **Calcola impatto**.
+Inserisci i kWh annui in F1, F2 e F3, completa il profilo e premi **Calcola impatto**.
 Il dettaglio del confronto mantiene i permessi
 `ENERGY_INSPECTION_ACCESS` e `ENERGY_INSPECTION_VIEW_ALL`.
 
 La simulazione usa i frammenti XML delle due versioni già importate, incluse
 le voci invariate. Confronta due prezzi fissi oppure due versioni indicizzate
 con le stesse regole. Abbina le componenti per nome, tipologia e macroarea
-e verifica che le fasce e le unità coincidano. Le voci presenti in una
-sola versione sono escluse dal confronto.
+e verifica che le fasce e le unità coincidano. Se una voce cambia nome,
+il simulatore può abbinarla quando rimane un solo candidato per parte
+con stessa macroarea, opzione, unità e fasce. La griglia mostra entrambi
+i nomi. Le componenti di prezzo non abbinabili sono escluse. Per gli sconti
+identificabili si considera anche l’effetto dell’introduzione o della rimozione.
+Se lo sconto di pari nome è ambiguo in una delle versioni viene escluso in entrambe.
 
 ### Profilo e regole comuni
 
@@ -267,25 +363,153 @@ variazione percentuale usa come base il primo e mostra un trattino se è zero.
 
 - **Calcolabile** indica che le componenti previste dalla simulazione sono
   utilizzabili. La stima esclude imposte, costi di rete e altri oneri di bolletta.
-- **Differenza calcolabile** indica che si può isolare la variazione dello
-  spread e delle quote fisse a parità di indice.
+- **Differenza calcolabile** indica che si può isolare la variazione delle
+  voci del venditore a parità di indice.
 - **Parzialmente calcolabile** mostra l’importo delle sole voci utilizzabili
   e spiega le esclusioni. Per esempio, un canone invariato può dare una
   differenza nulla anche quando cambia un prezzo a scaglioni escluso.
 - **Non calcolabile** indica che mancano voci utilizzabili o che le regole
   di prezzo sono incompatibili. Il dettaglio ne spiega il motivo.
 
-Restano fuori dal calcolo sconti, scaglioni, intervalli di prezzo con limiti
-temporali, fasce peak/off-peak, quote legate alla potenza, dispacciamento,
-componenti regolate e voci ambigue.
+Restano fuori dal calcolo le fasce peak/off-peak, le voci ambigue, le perdite
+aggiuntive, le tariffe di rete, gli oneri generali di sistema e le imposte.
+Il totale riguarda solo le voci incluse.
+
+### Dispacciamento e componenti regolate
+
+La scheda usa i parametri dell’edizione selezionata. Se si apre una versione
+senza indicare l’edizione, vale l’ultima data del catalogo in cui quella
+versione era presente. Il modulo conserva la data anche nell’invio del profilo.
+Nel confronto si usa l’edizione più recente fra le due per entrambi i calcoli.
+In questo modo una sola variazione della tariffa esterna lascia invariata la
+differenza. La scheda storica può perciò avere un totale diverso dal valore
+della stessa versione ricalcolata nel confronto. Si ipotizzano prezzi costanti
+per dodici mesi e il periodo del PUN resta indipendente.
+
+In griglia **D** indica `Dispacciamento/TIPO_DISPACCIAMENTO` e **R** indica
+`ComponentiRegolate/CODICE`. Si usano le voci dichiarate nell’XML, con le
+[specifiche SII v5.1](https://siiportale.acquirenteunico.it/processi/trasversali/mercato-retail)
+§6 punto 10 e §7.1, e le [regole del Portale v4.4](https://www.ilportaleofferte.it/portaleOfferte/resources/cms/documents/b943924c94e11c905fd24042726275d1.pdf#page=30)
+§3.1.3, §3.5.1–3.5.3. I corrispettivi a consumo si applicano ai kWh complessivi
+una sola volta. Sono già al lordo delle perdite.
+
+| Codici | Calcolo |
+|---|---|
+| D01 | Dispacciamento TIDE. Si usa `corrdisp` se presente. Altrimenti si ricava da CdispD al netto della media dei tre mesi di capacità. Dal 1° marzo 2027 si usa Cdisp al netto della capacità e di RSTG. |
+| D02 | PD della maggior tutela, già comprensivo di capacità MT. |
+| D03–D08 | Voci storiche MSD, modulazione eolica, unità essenziali, Terna, capacità produttiva e interrompibilità secondo [SII v4.5](https://siiportale.acquirenteunico.it/documents/11387888/11426823/Specifiche_Tecniche_Trasmissione_Offerte_Mercato_Retail_v4.5.pdf/a8d358af-e7dd-0fc4-4846-8cb2265deb25?t=1752242385272&download=true). |
+| D09, D10 | Capacità delle tutele graduali, media dei tre prezzi mensili del trimestre, oppure capacità di maggior tutela. |
+| D11, D12 | Reintegrazione salvaguardia oppure tutele graduali. |
+| D13 | DispBT in €/anno secondo il tipo di cliente. |
+| D14, D15 | CdispD da aprile 2026 a febbraio 2027, poi Cdisp. Comprendono TIDE e capacità. Per Cdisp si sottrae RSTG se il cliente domestico si identifica come vulnerabile. |
+| D99 | Importo in €/kWh presente in `VALORE_DISP`, anche se pari a zero. Il nome e la descrizione sono quelli del venditore. |
+| R01, R02 | PCV in €/anno distinta per tipo di cliente e PPE in €/kWh, anche negativa. |
+
+Quando sono proposte entrambe le alternative per capacità o reintegrazione,
+scegli quella prevista per la fornitura. Se D99 compare con altre voci
+variabili, il modulo propone **Si aggiunge alle altre voci**. Se il contratto
+indica un importo complessivo, scegli **Copre tutto il dispacciamento a consumo**.
+DispBT, PCV e PPE restano separati. La stessa scelta vale per entrambe le versioni.
+Le voci comprese in un corrispettivo aggregato non si sommano due volte.
+Se mancano parametri o ci sono codici incompatibili, controlla le esclusioni.
+
+Per provare una coppia di offerte **Altri usi** del 25 dicembre 2026, usa
+1.200, 900 e 900 kWh, 6 kW, indice manuale 0,10 €/kWh, D99 aggiuntivo e
+nessuno sconto. CHIARA POWER BUS ha D99 di 0,017783 €/kWh e la stima arriva a
+792,303 €. EASY POWER BUS ha D99 di 0,013511 €/kWh e arriva a 783,987 €.
+La differenza prima dell’arrotondamento è 8,316 €.
+
+### Potenza, sconti e prezzi a scaglioni
+
+I due moduli usano i dati della versione conservata in MySQL. Anche le
+edizioni precedenti funzionano senza ripetere gli import. Le unità e i
+periodi seguono le [regole del Portale Offerte](https://www.ilportaleofferte.it/portaleOfferte/resources/cms/documents/b943924c94e11c905fd24042726275d1.pdf#page=28).
+
+**Componenti e opzioni.** Apri **Descrizioni del venditore** per leggere
+i testi originali di prezzi e sconti anche se la stima è bloccata. La voce
+`TIPOLOGIA` della componente vale `01` per lo standard e `02` per un’opzione.
+La selezione delle opzioni è inizialmente vuota e vale anche nel confronto.
+
+| Macroarea | Trattamento delle voci supportate |
+|---|---|
+| 01 | Commercializzazione in quota fissa |
+| 02 | Commercializzazione a consumo |
+| 04 | Quota energia |
+| 05 | Una tantum |
+| 06 | Energia verde. La parte standard è inclusa, le voci opzionali si attivano insieme con **Energia verde opzionale**. |
+
+L’unità determina il calcolo. I codici `01`, `02`, `03` e `05` indicano
+rispettivamente €/anno, €/kW, €/kWh ed euro. Se tutte le voci a consumo sono
+opzionali devi sceglierne almeno una per stimare la spesa. La sola opzione
+verde non basta. Una quota potenza opzionale richiede i kW quando la selezioni.
+Se tutte le voci a consumo utilizzabili sono in macroarea 02, compare un avviso.
+La stima le include e invita a verificare se coprono il prezzo dell’energia.
+
+**Potenza impegnata.** Inserisci il valore in kW indicato in bolletta,
+ad esempio `4,5`. Il campo è obbligatorio per una quota in €/kW o un
+limite di potenza dichiarato. Una quota annua di 18 €/kW su 4,5 kW vale
+**81 €**, anche a consumi zero. Con la sola soglia di accesso, la potenza
+serve a verificare la compatibilità. Gli estremi positivi
+`POTENZA_MIN` e `POTENZA_MAX` sono inclusi. Lo stesso controllo vale per
+la somma dei kWh delle tre fasce rispetto a `CONSUMO_MIN` e `CONSUMO_MAX`.
+Se un valore è esterno ai limiti il simulatore indica l’edizione interessata
+e lascia visibile la stima. Conta solo ciò che è dichiarato nei campi XML.
+Se un limite compare soltanto nel nome commerciale, occorre verificarlo
+nelle condizioni del venditore.
+
+**Primi dodici mesi.** Il riepilogo separa le quote annue, la quota potenza,
+i costi una tantum e gli sconti applicati. Quando sono presenti incentivi o
+costi una tantum mostra anche l’importo prima di queste voci. Per esempio,
+450 € di energia, 96 € di quota fissa e 81 € di potenza danno 627 €.
+Con un costo di attivazione di 20 € e uno sconto di 6 € il totale diventa
+**641 €**. Le condizioni di rinnovo possono cambiare.
+
+- Si considerano i prezzi strutturati degli sconti in ingresso o entro dodici
+  mesi (`VALIDITA` 01 o 02 e `IVA_SCONTO` 01). Sono gestiti importi fissi
+  in euro o €/anno e riduzioni in €/kWh sull’intero consumo o su F1, F2, F3
+  (codici 11, 12, 13). Le righe di sconto hanno segno negativo.
+- La [regola ufficiale sugli sconti](https://www.ilportaleofferte.it/portaleOfferte/resources/cms/documents/b943924c94e11c905fd24042726275d1.pdf#page=32) include gli sconti incondizionati nel primo anno. Qui puoi attivare anche quelli condizionati per simulare il tuo caso.
+
+| `CONDIZIONE_APPLICAZIONE` | Requisiti nella simulazione |
+|---|---|
+| 00 | Applicato automaticamente, anche se il nome commerciale cita una condizione |
+| 01 | Fatturazione elettronica |
+| 02 | Gestione online |
+| 03 | Fatturazione elettronica e domiciliazione bancaria, entrambe selezionate |
+| 99 | Leggi il requisito originale e conferma il singolo sconto che ti spetta |
+
+Per `99`, se il requisito cambia tra le edizioni, le conferme sono distinte.
+Una conferma vale solo per il nome e il requisito mostrati. L’importo proviene
+sempre dai prezzi XML. La simulazione non interpreta un tetto o una formula
+scritti nel testo. Verifica le condizioni contrattuali prima di confermare.
+Restano esclusi gli sconti con requisito `99` mancante, percentuali, codici
+sconosciuti o strutture di prezzo non gestite.
+
+**Scaglioni.** Per le tariffe a consumo si applica ciascun prezzo ai soli
+kWh dello scaglione, ripartiti proporzionalmente fra le fasce. Per esempio,
+su 3.000 kWh, i primi 2.200 a 0,018 € e gli altri 800 a 0,023 € costano
+**58 €**. Il secondo scaglione parte appena si superano i 2.200 kWh,
+anche per le frazioni. Per una quota fissa a soglie si seleziona una sola
+quota in base al consumo annuo complessivo.
+
+**Validità dei prezzi.** Si ipotizzano consumi uniformi nei dodici mesi.
+`DURATA` indica i primi mesi di fornitura e `MESE_VALIDITA` un mese solare.
+Per `VALIDO_FINO` il modulo chiede il mese di attivazione, proponendo il mese
+corrente in Italia. Il mese di scadenza è compreso. La data di attivazione
+è indipendente dal periodo scelto per il PUN e dalle date dei cataloghi.
+
+La griglia mostra il prezzo medio applicato per fascia quando sono presenti
+scaglioni o periodi. Il prezzo senza limiti copre soltanto i consumi o i mesi
+residui. Se manca questo prezzo di riserva, se le soglie si sovrappongono
+o se i periodi sono incompatibili, la componente è esclusa.
 
 ### Esempio con AGN PIVA FIX
 
 Confrontando le edizioni del 18 e del 25 dicembre 2026 per il codice
 `001488ESFFL01XXAGNEAUPIVAFIXQT04`, il profilo di esempio di 4.000 kWh in F1,
-3.000 in F2 e 3.000 in F3 porta le voci a consumo da 1.740,640 € a 1.914,704 €
-(+10,00%). Con la quota fissa invariata di 216 € annui, la stima passa da
-1.956,64 € a 2.130,70 €. La differenza è **+174,06 € all’anno** (+8,90%),
+3.000 in F2 e 3.000 in F3 porta la componente energia da 1.740,640 € a 1.914,704 €
+(+10,00%). La quota fissa di 216 € e CdispD di 167,76 € restano invariati.
+La stima passa da 2.124,40 € a 2.298,46 €. La differenza è **+174,06 € all’anno** (+8,19%),
 in media **+14,51 € al mese**.
 
 ### Offerte indicizzate
@@ -293,8 +517,8 @@ in media **+14,51 € al mese**.
 Per un’offerta legata al PUN o a un altro indice, il confronto applica lo stesso
 valore dell’indice e gli stessi consumi a entrambe le versioni. La parte comune
 si annulla nella sottrazione. Per ogni fascia, il simulatore moltiplica la
-differenza tra i due spread in €/kWh per i kWh annui. Al risultato aggiunge la
-differenza tra le quote fisse annue confrontabili.
+differenza tra i due spread in €/kWh per i kWh annui. Al risultato aggiunge
+le variazioni delle altre voci confrontabili, inclusi potenza e sconti.
 
 Con lo [storico PUN](#storico-pun) disponibile, scegli la modalità di calcolo.
 Le prime quattro modalità valgono anche per la singola offerta.
@@ -305,11 +529,21 @@ Le prime quattro modalità valgono anche per la singola offerta.
 | Ultimo mese | Ultimo PUN mensile importato. Predefinita se non ci sono dodici mesi consecutivi. |
 | Periodo personalizzato | Media dei mesi tra i due estremi inclusi. Un solo mese è valido. Un intervallo invertito o incompleto è rifiutato. |
 | Valore manuale | Valore annuo ipotizzato per il PUN o per l'indice previsto dal contratto. |
-| Solo variazioni | Disponibile solo in **Confronto offerte**. Mostra le differenze di spread e quote fisse in euro, senza totali o percentuali. |
+| Solo variazioni | Disponibile solo in **Confronto offerte**. Mostra le differenze delle voci del venditore in euro, senza totali o percentuali. |
 
-Il simulatore propone lo storico per i codici XML `01` e `12` osservati nei
-cataloghi, con `ALTRO` vuoto, `PUN` o `PUN INDEX GME`. È una scelta prudenziale
-per la simulazione. Per gli altri indici, senza il permesso dello storico
+Per `IDX_PREZZO_ENERGIA` valgono le codifiche del SII (§7.1, pp. 53–54).
+
+| Codice | Indice e frequenza di aggiornamento in fattura |
+|---|---|
+| 01 | PUN Index GME trimestrale |
+| 08 | PUN Index GME bimestrale |
+| 12 | PUN Index GME mensile |
+| 05 | PE, senza storico PUN |
+| 99 | Altro indice descritto in `ALTRO`, senza storico PUN |
+
+Le tre periodicità del PUN usano gli stessi scenari mensili dello storico
+con coefficiente assente o pari a 1. La scheda e il confronto mostrano
+`ALTRO` quando presente. Per gli altri indici, senza il permesso dello storico
 o prima del primo import, resta il campo **PUN / indice (€/kWh)**.
 È obbligatorio per la singola offerta. Nel confronto puoi lasciarlo vuoto
 per vedere le sole variazioni.
@@ -331,21 +565,21 @@ Il calcolo usa i dati strutturati degli XML già importati.
 
 - Entrambe le versioni devono avere `TIPO_OFFERTA = 02` e un solo
   `RiferimentiPrezzoEnergia`. Devono coincidere `IDX_PREZZO_ENERGIA`,
-  l’eventuale `ALTRO`, il valore di `COEFFICIENTE` se presente e le regole
-  di `TipoPrezzo` incluse le fasce. Un coefficiente presente in una sola
-  versione blocca il calcolo. Il campo manuale è disponibile con coefficiente
-  assente o pari a 1. Con un altro coefficiente identico nelle due versioni
-  resta disponibile il confronto delle sole differenze in euro.
-- Deve esserci un solo spread abbinabile in entrambe le versioni, con
-  `MACROAREA = 04`, `UNITA_MISURA = 03` e fasce complete. Sono riconosciuti
-  `SPREAD` e i nomi espliciti elencati in
-  [OfferComponent](../src/Energy/Offer/OfferComponent.php). Uno spread ambiguo,
-  a scaglioni o con validità limitata blocca la simulazione, anche quando
-  le due versioni hanno una quota fissa in comune.
-- Le altre voci a consumo e le quote fisse non abbinabili sono segnalate tra
-  le esclusioni. Il calcolo non interpreta formule descritte solo in testo
-  libero. La modalità manuale e le sole differenze funzionano anche senza
-  aver importato lo storico PUN.
+  il coefficiente e le regole di `TipoPrezzo` incluse le fasce. Solo con il
+  codice generico `99` è necessario che `ALTRO` identifichi lo stesso indice.
+  Un coefficiente presente in una sola versione blocca il calcolo. Con un
+  coefficiente diverso da 1 e identico nelle due versioni sono disponibili
+  solo le differenze in euro. Restano esclusi indici multipli o differenziati
+  per fascia e offerte miste.
+- La regola del Portale descrive lo spread come `SPREAD` in macroarea 04 con
+  unità 03. Per includere anche le denominazioni commerciali, la simulazione
+  somma i corrispettivi a consumo strutturati del venditore (macroaree 02,
+  04 e 06) e applica l’indice una sola volta per fascia. Non deduce una
+  formula dal nome. Ogni voce deve avere prezzi e fasce coerenti.
+- Si possono indicare esplicitamente prezzi pari a zero. Se manca una voce
+  a consumo utilizzabile, il solo canone e le opzioni verdi non consentono
+  una stima. Le voci escluse sono segnalate. Il valore manuale e le sole
+  variazioni funzionano anche senza storico PUN.
 
 Ipotizziamo un consumo annuo di 3.000 kWh. Uno spread che passa da 0,0088 a
 0,0118 €/kWh comporta 9 € in più. Una quota annua che passa da 96 a 108 €
@@ -368,6 +602,7 @@ Con un PUN ipotetico di **0,100 €/kWh** si possono stimare anche i costi.
 | `energy_offer_version` | Venditore (partita IVA), nome, tipo cliente e offerta, validità commerciale, impronta e XML della singola offerta |
 | `energy_offer_price` | Componenti e sconti della versione, importi decimali, unità, fasce e scaglioni |
 | `energy_market_price` | Indice, mese, prezzo in €/kWh e log dell'ultima modifica |
+| `energy_tariff` | Edizione, parametro elettrico, valore, fonte e log dell’ultima modifica |
 | `energy_import_log` | Tipo di importazione, orari, esito, file, impronta, contatori e messaggio |
 
 Una versione compare a partire da `from_catalog_id` e fino **escluso**
@@ -433,6 +668,7 @@ le verifiche del lettore e quelle sulla persistenza usa i comandi seguenti.
 ```bash
 make test Unit EnergyCatalogTest
 make test Unit EnergyPunTest
+make test Unit EnergyTariffTest
 make test Unit EnergyImportSqlTest
 ```
 

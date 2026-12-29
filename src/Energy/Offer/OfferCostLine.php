@@ -7,6 +7,7 @@ namespace App\Energy\Offer;
 use Brick\Math\BigDecimal;
 use Brick\Math\BigRational;
 use Brick\Math\RoundingMode;
+use InvalidArgumentException;
 
 final readonly class OfferCostLine
 {
@@ -18,8 +19,15 @@ final readonly class OfferCostLine
         public string $band,
         public BigDecimal|BigRational $rate,
         ConsumptionProfile $profile,
+        public bool $discount = false,
+        public bool $weighted = false,
+        public ?string $tariff = null,
     ) {
-        $cost = $band === OfferComponent::ANNUAL ? $rate : $rate->multipliedBy($profile->kwh($band));
+        $cost = match ($band) {
+            OfferComponent::ANNUAL, OfferComponent::ONCE => $rate,
+            OfferComponent::POWER => $rate->multipliedBy($profile->power ?? throw new InvalidArgumentException('Manca la potenza impegnata.')),
+            default => $rate->multipliedBy($profile->kwh($band)),
+        };
         // Moltiplica la media storica prima di arrotondare ai 12 decimali del prezzo più 3 dei kWh.
         $this->amount = $cost instanceof BigRational ? $cost->toScale(15, RoundingMode::HalfUp) : $cost;
     }

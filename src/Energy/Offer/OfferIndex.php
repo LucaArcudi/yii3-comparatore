@@ -36,7 +36,8 @@ final readonly class OfferIndex
         }
 
         $code = trim((string) $reference->IDX_PREZZO_ENERGIA);
-        if (!preg_match('/^[0-9]{2}$/D', $code)) {
+        $other = trim((string) $reference->ALTRO);
+        if (!in_array($code, ['01', '05', '08', '12', '99'], true) || ($code === '99' && $other === '')) {
             return null;
         }
         $coefficient = null;
@@ -57,7 +58,7 @@ final readonly class OfferIndex
             ? OfferInput::fingerprint($rules)
             : null;
 
-        return new self($code, trim((string) $reference->ALTRO), $coefficient, $rulesHash);
+        return new self($code, $other, $coefficient, $rulesHash);
     }
 
     public function allowsManualPrice(): bool
@@ -67,16 +68,14 @@ final readonly class OfferIndex
 
     public function allowsPunHistory(): bool
     {
-        // Il PUN mensile è uno scenario comune alle fasce. Non dedurre l'indice dal nome dell'offerta.
-        return $this->allowsManualPrice()
-            && in_array($this->code, ['01', '12'], true)
-            && in_array(strtoupper($this->other), ['', 'PUN', 'PUN INDEX GME'], true);
+        // SII §7.1, pp. 53–54. La periodicità di fatturazione non cambia l'indice.
+        return $this->allowsManualPrice() && in_array($this->code, ['01', '08', '12'], true);
     }
 
     public function incompatibility(self $next): ?string
     {
         return match (true) {
-            $this->code !== $next->code || $this->other !== $next->other => 'index_changed',
+            $this->code !== $next->code || ($this->code === '99' && $this->other !== $next->other) => 'index_changed',
             $this->coefficient !== $next->coefficient => 'coefficient',
             $this->priceRulesHash === null || $this->priceRulesHash !== $next->priceRulesHash => 'index_bands',
             default => null,

@@ -9,6 +9,7 @@ use App\Energy\Offer\OfferPresenter;
 use App\Energy\Offer\OfferReader;
 use App\Energy\Offer\OfferSimulation;
 use App\Energy\Offer\SimulationForm;
+use App\Energy\Tariff\TariffReader;
 use App\Shared\Data\InputValue;
 use App\Shared\Services\WebActionService;
 use Psr\Http\Message\ResponseInterface;
@@ -25,6 +26,7 @@ final readonly class ViewAction
         private OfferReader $reader,
         private OfferPolicy $policy,
         private SimulationForm $form,
+        private TariffReader $tariffs,
         private WebActionService $webAction,
     ) {
         $this->viewRenderer = $viewRenderer->withViewPath('@src/Energy/Offer/views');
@@ -44,7 +46,13 @@ final readonly class ViewAction
                 return $this->webAction->notFound();
             }
         }
-        $row = $this->reader->getView($id, $version);
+        $edition = $query['edition'] ?? null;
+        if ($edition !== null && (!is_string($edition)
+            || !preg_match('/^([1-9]\d{3})-(\d{2})-(\d{2})$/D', $edition, $parts)
+            || !checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1]))) {
+            return $this->webAction->notFound();
+        }
+        $row = $this->reader->getView($id, $version, $edition);
         if ($row === null) {
             return $this->webAction->notFound();
         }
@@ -60,9 +68,10 @@ final readonly class ViewAction
         }
         $url = '/energy/offer/view/' . $id . '?_return=' . rawurlencode($navigation->backUrl);
         // Il POST resta sulla versione visualizzata anche se nel frattempo arriva un nuovo catalogo.
-        $currentUrl = $url . '&' . http_build_query(['version' => $versionId, ...$pages]);
-        $simulation = OfferSimulation::fromVersion((string) $row['source_xml']);
-        $form = $this->form->prepare($request, $simulation->index, comparison: false);
+        $date = (string) $row['edition_date'];
+        $currentUrl = $url . '&' . http_build_query(['edition' => $date, 'version' => $versionId, ...$pages]);
+        $simulation = OfferSimulation::fromVersion((string) $row['source_xml'], $this->tariffs->forEdition($date));
+        $form = $this->form->prepare($request, $simulation->index, comparison: false, options: $simulation->options());
         $estimate = $simulation->canCalculate() && $form['profile'] !== null
             ? $simulation->calculate($form['profile'], $form['input']->toIndexPrice())
             : null;
@@ -71,6 +80,7 @@ final readonly class ViewAction
             'title' => (string) $row['name'],
             'data' => (new OfferPresenter($row))->toDetailArray(),
             'versionId' => $versionId,
+            'edition' => $date,
             'simulation' => $simulation,
             ...$form,
             'estimate' => $estimate,

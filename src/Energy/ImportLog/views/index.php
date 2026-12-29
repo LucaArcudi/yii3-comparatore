@@ -106,12 +106,12 @@ echo Grid::render(
         new DataColumn(
             header: Translate::t('Uscite'),
             withSorting: false,
-            content: static fn(array $row): string => $row['import_type'] === ImportLogEntity::PUN ? '–' : (string) $row['removed_count'],
+            content: static fn(array $row): string => $row['import_type'] !== ImportLogEntity::CATALOG ? '–' : (string) $row['removed_count'],
         ),
         new DataColumn(
             header: Translate::t('Rientrate'),
             withSorting: false,
-            content: static fn(array $row): string => $row['import_type'] === ImportLogEntity::PUN ? '–' : (string) $row['returned_count'],
+            content: static fn(array $row): string => $row['import_type'] !== ImportLogEntity::CATALOG ? '–' : (string) $row['returned_count'],
         ),
         new DataColumn(
             header: Translate::t('Azioni'),

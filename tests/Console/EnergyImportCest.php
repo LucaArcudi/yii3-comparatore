@@ -13,10 +13,14 @@ final class EnergyImportCest
         $tester->runApp('list --raw');
         $tester->seeInShellOutput('energy:import');
         $tester->seeInShellOutput('energy:import-pun');
+        $tester->seeInShellOutput('energy:import-tariffs');
         $tester->dontSeeInShellOutput('energy:compare');
         $tester->runApp('energy:import --help');
         $tester->seeInShellOutput('--expected-count');
         $tester->runApp('energy:import-pun --help');
         $tester->seeInShellOutput('CSV completo');
+        $tester->runApp('energy:import-tariffs --help');
+        $tester->seeInShellOutput('--tutela');
+        $tester->seeInShellOutput('--date');
     }
 }

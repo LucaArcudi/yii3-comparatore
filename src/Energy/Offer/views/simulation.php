@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Energy\Offer\ConsumptionProfile;
-use App\Energy\Offer\OfferComponent;
 use App\Energy\Offer\OfferCostLine;
 use App\Energy\Offer\OfferEstimate;
 use App\Energy\Offer\OfferSimulation;
@@ -21,6 +20,8 @@ use Yiisoft\Yii\DataView\GridView\Column\DataColumn;
  * @var OfferEstimate|null $estimate
  */
 
+$editions = [];
+$descriptions = [$simulation->descriptions];
 $comparison = false;
 $differenceOnly = false;
 $index = $simulation->index;
@@ -39,7 +40,7 @@ require __DIR__ . '/simulation-body.php';
         variant: 'primary',
         icon: 'fa-solid fa-calculator',
         footer: $canCalculate
-            ? Translate::t('La stima copre le sole voci incluse per dodici mesi. Esclude dispacciamento, perdite e costi di rete, imposte e altri oneri di bolletta.')
+            ? Translate::t('La stima copre le sole voci incluse per dodici mesi. Esclude perdite aggiuntive, rete, imposte e oneri generali di sistema.')
             : null,
     ) ?>
     <?php if ($estimate !== null && $profile !== null):
@@ -54,7 +55,7 @@ require __DIR__ . '/simulation-body.php';
             columns: [
                 new DataColumn(
                     header: Translate::t('Voce'),
-                    content: static fn(OfferCostLine $line): string => $line->component ?? $indexLabel,
+                    content: static fn(OfferCostLine $line): string => SimulationPresenter::component($line->component ?? $indexLabel, $line->discount, $line->weighted, $line->tariff),
                     withSorting: false,
                     bodyAttributes: ['class' => 'text-wrap'],
                 ),
@@ -65,17 +66,14 @@ require __DIR__ . '/simulation-body.php';
                     bodyAttributes: ['class' => 'text-nowrap'],
                 ),
                 new DataColumn(
-                    header: Translate::t('Consumo'),
-                    content: static fn(OfferCostLine $line): string => $line->band === OfferComponent::ANNUAL
-                        ? '–' : SimulationPresenter::consumption($profile->kwh($line->band)),
+                    header: Translate::t('Quantità'),
+                    content: static fn(OfferCostLine $line): string => SimulationPresenter::quantity($profile, $line->band),
                     withSorting: false,
                     bodyAttributes: ['class' => 'text-nowrap'],
                 ),
                 new DataColumn(
                     header: Translate::t('Prezzo unitario'),
-                    content: static fn(OfferCostLine $line): string => $line->band === OfferComponent::ANNUAL
-                        ? SimulationPresenter::number($line->amount->strippedOfTrailingZeros(), minimum: 2) . ' ' . Translate::t('€/anno')
-                        : SimulationPresenter::indexPrice($line->rate),
+                    content: static fn(OfferCostLine $line): string => SimulationPresenter::unitPrice($line),
                     withSorting: false,
                     bodyAttributes: ['class' => 'text-nowrap'],
                 ),

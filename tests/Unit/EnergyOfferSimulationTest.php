@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Tests\Unit;
 
 use App\Energy\Inspection\ImpactSimulation;
-use App\Energy\Inspection\InspectionResult;
 use App\Energy\Offer\ConsumptionProfile;
 use App\Energy\Offer\OfferSimulation;
 use App\Energy\Offer\SimulationInput;
@@ -56,7 +55,7 @@ final class EnergyOfferSimulationTest extends Unit
         $profile = new ConsumptionProfile(BigDecimal::of(1000), BigDecimal::of('750.5'), BigDecimal::of('1249.5'));
         $price = BigDecimal::of('0.305')->toBigRational()->dividedBy(3);
         $estimate = OfferSimulation::fromVersion($xml)->calculate($profile, $price);
-        $impact = ImpactSimulation::fromVersions($xml, $next, new InspectionResult('price'))->calculate($profile, $price);
+        $impact = ImpactSimulation::fromVersions($xml, $next)->calculate($profile, $price);
         self::assertSame([null, 'Spread', null, 'Spread', 'Quota'], array_column($estimate->lines, 'component'));
         self::assertSame(['F1', 'F1', 'F23', 'F23', 'annual'], array_column($estimate->lines, 'band'));
         self::assertTrue($estimate->total->isEqualTo('429.8'));
@@ -73,7 +72,7 @@ final class EnergyOfferSimulationTest extends Unit
         $second = EnergyXml::tariff('01', $energy . $extra);
         $profile = (new SimulationInput(new Validator()))->toProfile();
         $offer = OfferSimulation::fromVersion($second);
-        $impact = ImpactSimulation::fromVersions($first, $second, new InspectionResult('price'));
+        $impact = ImpactSimulation::fromVersions($first, $second);
         self::assertTrue($offer->calculate($profile)->total->isEqualTo(1050));
         self::assertSame([['unmatched', 'Nuovo canone']], $impact->exclusions);
         self::assertTrue($impact->calculate($profile)->total->after->isEqualTo(1000));

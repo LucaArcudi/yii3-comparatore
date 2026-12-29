@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Energy\Inspection;
 
 use App\Energy\Offer\OfferReader;
+use App\Energy\Tariff\TariffReader;
 use Yiisoft\Data\Db\QueryDataReader;
 use Yiisoft\Data\Reader\Sort;
 use Yiisoft\Db\Connection\ConnectionInterface;
@@ -17,6 +18,7 @@ final readonly class InspectionReader
         private ConnectionInterface $db,
         private OfferReader $offers,
         private InspectionComparator $comparator,
+        private TariffReader $tariffs,
     ) {}
 
     /**
@@ -93,7 +95,7 @@ final readonly class InspectionReader
         }
         $row['result'] = $this->inspect($row);
         $row['simulation'] = $row['before_xml'] !== null && $row['after_xml'] !== null
-            ? ImpactSimulation::fromVersions((string) $row['before_xml'], (string) $row['after_xml'], $row['result'])
+            ? ImpactSimulation::fromVersions((string) $row['before_xml'], (string) $row['after_xml'], $this->tariffs->forEdition($to))
             : null;
         unset($row['before_xml'], $row['after_xml']);
 

@@ -6,6 +6,8 @@ namespace App\Tests\Support\Data;
 
 final class EnergyXml
 {
+    public const PUN_DESCRIPTION = "<ALTRO>Il PUN Index GME e' il prezzo di riferimento per l'acquisto dell'energia in Italia.</ALTRO>";
+
     private const NS = 'http://www.acquirenteunico.it/schemas/SII_AU/OffertaRetail/01';
 
     public static function catalog(string ...$offers): string
@@ -48,18 +50,42 @@ final class EnergyXml
         return self::tariff($bands, $reference . $components, offerType: '02');
     }
 
-    public static function component(string $name, array $rates, string $unit = '03', string $extra = ''): string
-    {
+    public static function component(
+        string $name,
+        array $rates,
+        string $unit = '03',
+        string $extra = '',
+        ?string $area = null,
+        string $type = '01',
+        string $description = '',
+    ): string {
         $intervals = '';
         foreach ($rates as $band => $rate) {
             $label = $band === '' ? '' : "<FASCIA_COMPONENTE>$band</FASCIA_COMPONENTE>";
             $intervals .= "<IntervalloPrezzi>$label<PREZZO>$rate</PREZZO>"
                 . "<UNITA_MISURA>$unit</UNITA_MISURA>$extra</IntervalloPrezzi>";
         }
-        $area = $unit === '01' ? '01' : '04';
+        $area ??= $unit === '01' ? '01' : '04';
+        $text = $description === '' ? '' : "<DESCRIZIONE>$description</DESCRIZIONE>";
 
-        return "<ComponenteImpresa><NOME>$name</NOME><TIPOLOGIA>01</TIPOLOGIA>"
+        return "<ComponenteImpresa><NOME>$name</NOME>$text<TIPOLOGIA>$type</TIPOLOGIA>"
             . "<MACROAREA>$area</MACROAREA>$intervals</ComponenteImpresa>";
+    }
+
+    public static function discount(
+        string $name,
+        string $amount,
+        string $condition = '00',
+        string $unit = '01',
+        string $extra = '',
+        string $requirement = '',
+    ): string {
+        $text = $requirement === '' ? '' : "<DESCRIZIONE_CONDIZIONE>$requirement</DESCRIZIONE_CONDIZIONE>";
+        $type = $unit === '03' ? '03' : '01';
+        return "<Sconto><NOME>$name</NOME><VALIDITA>02</VALIDITA><IVA_SCONTO>01</IVA_SCONTO>$extra"
+            . "<Condizione><CONDIZIONE_APPLICAZIONE>$condition</CONDIZIONE_APPLICAZIONE>$text</Condizione>"
+            . "<PrezziSconto><TIPOLOGIA>$type</TIPOLOGIA><UNITA_MISURA>$unit</UNITA_MISURA>"
+            . "<PREZZO>$amount</PREZZO></PrezziSconto></Sconto>";
     }
 
     private static function withTerms(string $code, string $terms, string $offerType = '01'): string

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Energy\Offer;
 
 use App\Energy\Catalog\CatalogXmlReader;
+use App\Energy\Tariff\TariffRates;
 use Brick\Math\BigDecimal;
 use Brick\Math\BigRational;
 use InvalidArgumentException;
@@ -16,61 +17,72 @@ final readonly class OfferSimulation
 {
     /**
      * @param array<string, OfferComponent> $components Voci ammesse, per identità XML.
+     * @param array<string, OfferDiscount> $discounts
      * @param array<string, array{string, string}> $exclusions Motivo e nome della voce esclusa.
      */
     private function __construct(
+        public OfferDescriptions $descriptions,
         public string $code,
         public string $type,
         public ?OfferIndex $index,
         public array $components,
         public array $exclusions,
+        public array $discounts = [],
+        public OfferLimits $limits = new OfferLimits(),
+        public OfferCharges $charges = new OfferCharges(),
     ) {}
 
-    public static function fromVersion(string $xml): self
+    public static function fromVersion(string $xml, ?TariffRates $tariffs = null): self
     {
         $offer = new SimpleXMLElement($xml, LIBXML_NONET, false, CatalogXmlReader::XML_NAMESPACE);
+        $descriptions = new OfferDescriptions($offer);
         $code = trim((string) $offer->IdentificativiOfferta?->COD_OFFERTA);
         $type = trim((string) $offer->DettaglioOfferta?->TIPO_OFFERTA);
         $index = null;
         if ($type === '02') {
             $index = OfferIndex::fromOffer($offer);
             if ($index === null) {
-                return new self($code, $type, null, [], ['index_invalid' => ['index_invalid', '']]);
+                return new self($descriptions, $code, $type, null, [], ['index_invalid' => ['index_invalid', '']]);
             }
         } elseif ($type !== '01' || isset($offer->RiferimentiPrezzoEnergia)) {
-            return new self($code, $type, null, [], ['variable' => ['variable', '']]);
+            return new self($descriptions, $code, $type, null, [], ['variable' => ['variable', '']]);
         }
 
         $components = OfferComponent::fromOffer($offer);
         if ($components === []) {
-            return new self($code, $type, $index, [], ['invalid' => ['invalid', '']]);
+            return new self($descriptions, $code, $type, $index, [], ['invalid' => ['invalid', '']]);
         }
-        if ($index !== null) {
-            $spreads = array_filter($components, static fn(OfferComponent $item): bool => $item->isSpread);
-            $spread = count($spreads) === 1 ? $spreads[array_key_first($spreads)] : null;
-            if ($spread === null || $spread->isAnnual() || $spread->exclusion !== null) {
-                return new self($code, $type, $index, [], ['spread' => [$spread?->exclusion ?? 'spread', '']]);
-            }
-        }
-
         $exclusions = [];
         foreach ($components as $key => $component) {
-            $reason = $component->exclusion;
-            if ($reason === null && $index !== null && !$component->isSpread && !$component->isAnnual()) {
-                $reason = 'other_charge';
-            }
-            if ($reason !== null) {
-                $exclusions[$key] = [$reason, $component->name];
+            if ($component->exclusion !== null) {
+                $exclusions[$key] = [$component->exclusion, $component->name];
                 unset($components[$key]);
             }
         }
-        if (isset($offer->Sconto)) {
-            $exclusions['discount'] = ['discount', ''];
+        if ($index !== null && !array_filter($components, static fn(OfferComponent $c): bool => $c->canPriceEnergy())) {
+            $exclusions['spread'] = ['spread', ''];
+            return new self($descriptions, $code, $type, $index, [], $exclusions);
         }
-        if (isset($offer->ComponentiRegolate->CODICE)) {
-            $exclusions['regulated'] = ['regulated', ''];
+        $discounts = [];
+        /** @var SimpleXMLElement $node */
+        foreach ($offer->Sconto ?? [] as $node) {
+            $name = trim((string) $node->NOME);
+            $key = 'discount:' . $name;
+            $discount = OfferDiscount::fromNode($node);
+            if ($discount === null || isset($discounts[$key]) || isset($exclusions[$key])) {
+                unset($discounts[$key]);
+                $exclusions[$key] = ['discount', $name];
+                continue;
+            }
+            $discounts[$key] = $discount;
         }
-        return new self($code, $type, $index, $components, $exclusions);
+        $charges = OfferCharges::fromOffer($offer, $tariffs);
+        return new self($descriptions, $code, $type, $index, $components, $exclusions + $charges->exclusions, $discounts, OfferLimits::fromOffer($offer), $charges);
+    }
+
+    public function options(): SimulationOptions
+    {
+        return SimulationOptions::fromTerms($this->components, $this->discounts, [$this->limits], [$this->charges]);
     }
 
     public function canCalculate(): bool
@@ -80,7 +92,7 @@ final readonly class OfferSimulation
         }
         // Il solo canone può essere confrontato, ma non rappresenta il costo dell'energia.
         foreach ($this->components as $component) {
-            if (!$component->isAnnual()) {
+            if ($component->canPriceEnergy()) {
                 return true;
             }
         }
@@ -99,12 +111,18 @@ final readonly class OfferSimulation
             throw new InvalidArgumentException('Valore dell’indice non ammesso per questa offerta.');
         }
 
-        $lines = [];
-        foreach ($this->components as $component) {
-            array_push($lines, ...$component->annualCosts($profile, $indexPrice));
-        }
+        $lines = OfferComponent::costs($this->components, $profile, $indexPrice);
         if ($lines === []) {
             throw new LogicException('Nessuna voce di costo disponibile.');
+        }
+        foreach ($this->charges->costs($profile) as $charge) {
+            $lines[] = $charge;
+        }
+        foreach ($this->discounts as $discount) {
+            $line = $discount->cost($profile);
+            if ($line !== null) {
+                $lines[] = $line;
+            }
         }
         return new OfferEstimate($lines, $indexPrice);
     }

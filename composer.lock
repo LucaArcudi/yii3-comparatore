@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "9c4fdc8e5042bbe9972e487139efefcd",
+    "content-hash": "088b39c02819be827d2d33cd93ab7ef2",
     "packages": [
         {
             "name": "alexkart/curl-builder",
@@ -13104,6 +13104,7 @@
         "ext-mbstring": "*",
         "ext-pdo": "*",
         "ext-pdo_mysql": "*",
+        "ext-phar": "*",
         "ext-simplexml": "*",
         "ext-xmlreader": "*"
     },

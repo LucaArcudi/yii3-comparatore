@@ -54,7 +54,7 @@ final readonly class ViewAction
 
         /** @var ImpactSimulation|null $simulation */
         $simulation = $row['simulation'];
-        $form = $this->form->prepare($request, $simulation?->index, comparison: true);
+        $form = $this->form->prepare($request, $simulation?->index, comparison: true, options: $simulation?->options());
         $impact = $simulation?->canCalculate() && $form['profile'] !== null
             ? $simulation->calculate($form['profile'], $form['input']->toIndexPrice())
             : null;

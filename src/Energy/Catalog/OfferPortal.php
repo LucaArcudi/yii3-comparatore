@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Energy\Catalog;
 
+use App\Shared\Services\CurlDownloader;
+use App\Shared\Services\HttpDownloader;
 use DateTimeImmutable;
 use DomainException;
 use Throwable;
@@ -13,6 +15,18 @@ final class OfferPortal
     private const BASE_URL = 'https://www.ilportaleofferte.it/portaleOfferte';
     private const PAGE = self::BASE_URL . '/it/open-data.page';
     private const DIRECTORY = self::BASE_URL . '/resources/opendata/csv/offerteML/';
+
+    public function __construct(private readonly HttpDownloader $http = new CurlDownloader()) {}
+
+    public function tariffs(string $editionDate): string
+    {
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $editionDate);
+        if ($date === false || $date->format('Y-m-d') !== $editionDate) {
+            throw new DomainException('Data dei parametri non valida.');
+        }
+        return $this->request(self::BASE_URL . '/resources/opendata/csv/parametriML/'
+            . $date->format('Y_m') . '/PO_Parametri_Mercato_Libero_E_' . $date->format('Ymd') . '.csv');
+    }
 
     /** @return array{string, string} Nome del file e contenuto del CSV degli indici. */
     public function historicalPrices(): array
@@ -130,21 +144,6 @@ final class OfferPortal
     /** @param array<int, mixed> $options */
     private function request(string $url, array $options = []): string
     {
-        $curl = curl_init($url);
-        if ($curl === false) {
-            throw new DomainException('Impossibile inizializzare il download.');
-        }
-        curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true] + $options + [
-            CURLOPT_CONNECTTIMEOUT => 15,
-            CURLOPT_TIMEOUT => 180,
-            CURLOPT_MAXFILESIZE => 4194304,
-        ]);
-        $response = curl_exec($curl);
-        $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-        if ($response === false || $status !== 200) {
-            throw new DomainException("Portale Offerte non disponibile (HTTP $status, cURL " . curl_errno($curl) . ').');
-        }
-
-        return is_string($response) ? $response : '';
+        return $this->http->request($url, 'Portale Offerte', $options);
     }
 }

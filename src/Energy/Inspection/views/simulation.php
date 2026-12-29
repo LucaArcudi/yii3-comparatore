@@ -7,7 +7,6 @@ use App\Energy\Inspection\ImpactPresenter;
 use App\Energy\Inspection\ImpactResult;
 use App\Energy\Inspection\ImpactSimulation;
 use App\Energy\Offer\ConsumptionProfile;
-use App\Energy\Offer\OfferComponent;
 use App\Energy\Offer\SimulationInput;
 use App\Energy\Offer\SimulationPresenter;
 use App\Shared\Helpers\Translate;
@@ -27,6 +26,8 @@ use Yiisoft\Yii\DataView\GridView\Column\DataColumn;
  * @var string $to
  */
 
+$editions = [$from, $to];
+$descriptions = $simulation->descriptions;
 $comparison = true;
 $index = $simulation->index;
 $canCalculate = $simulation->canCalculate();
@@ -39,7 +40,14 @@ $summary = $impact === null ? [] : ImpactPresenter::summary($impact, $from, $to,
 $indexPrice = $impact?->indexPrice;
 require dirname(__DIR__, 2) . '/Offer/views/simulation-body.php';
 
-if (!$differenceOnly && $impact !== null && $impact->energy !== null && $impact->annualCharges !== null) {
+if (!$differenceOnly && $impact !== null && ($impact->discounts !== null || $impact->oneOffCharges !== null)) {
+    $base = $impact->beforeDiscountsAndOneOffs();
+    $body .= Html::div(
+        Translate::t('Prima di sconti e costi una tantum') . ' · '
+        . SimulationPresenter::money($base->before) . ' → ' . SimulationPresenter::money($base->after),
+        ['class' => 'mt-3'],
+    );
+} elseif (!$differenceOnly && $impact !== null && $impact->energy !== null && $impact->annualCharges !== null) {
     $body .= Html::div(
         Translate::t('Sole voci a consumo') . ' · '
         . SimulationPresenter::money($impact->energy->before) . ' → ' . SimulationPresenter::money($impact->energy->after)
@@ -59,9 +67,9 @@ if (!$differenceOnly && $impact !== null && $impact->energy !== null && $impact-
         icon: 'fa-solid fa-calculator',
         footer: match (true) {
             !$canCalculate => null,
-            $differenceOnly => Translate::t('Il confronto isola le variazioni di spread e quote fisse. La spesa effettiva dipende anche dalle oscillazioni dell’indice.'),
+            $differenceOnly => Translate::t('Il confronto isola le variazioni delle voci del venditore. La spesa effettiva dipende anche dalle oscillazioni dell’indice.'),
             $simulation->index !== null => Translate::t('La stima riguarda le sole voci in tabella. Esclude oscillazioni di mercato, perdite e costi di rete, imposte e altri oneri di bolletta.'),
-            default => Translate::t('La stima riguarda le sole componenti confrontabili in €/kWh e €/anno. Sono esclusi imposte, rete e altri oneri di bolletta.'),
+            default => Translate::t('La stima copre le sole voci incluse per dodici mesi. Esclude perdite aggiuntive, rete, imposte e oneri generali di sistema.'),
         },
     ) ?>
     <?php if ($impact !== null && $profile !== null):
@@ -69,14 +77,14 @@ if (!$differenceOnly && $impact !== null && $impact->energy !== null && $impact-
         $costs = new IterableDataReader($impact->lines);
         ?>
         <?= Grid::render(
-            title: $differenceOnly ? Translate::t('Spread e quote fisse · Importi annui') : Translate::t('Costi annui per componente'),
+            title: $differenceOnly ? Translate::t('Voci del venditore · Importi annui') : Translate::t('Costi annui per componente'),
             reader: $costs,
             queryParameters: [],
             pageSize: max(1, count($impact->lines)),
             columns: [
                 new DataColumn(
                     header: Translate::t('Voce'),
-                    content: static fn(ImpactLine $line): string => $line->component ?? $indexLabel,
+                    content: static fn(ImpactLine $line): string => SimulationPresenter::component($line->component ?? $indexLabel, $line->discount, $line->weighted, $line->tariff),
                     withSorting: false,
                     bodyAttributes: ['class' => 'text-wrap'],
                 ),
@@ -87,10 +95,9 @@ if (!$differenceOnly && $impact !== null && $impact->energy !== null && $impact-
                     withSorting: false,
                 ),
                 new DataColumn(
-                    header: Translate::t('Consumo'),
+                    header: Translate::t('Quantità'),
                     bodyAttributes: ['class' => 'text-nowrap'],
-                    content: static fn(ImpactLine $line): string => $line->band === OfferComponent::ANNUAL
-                        ? '–' : SimulationPresenter::consumption($profile->kwh($line->band)),
+                    content: static fn(ImpactLine $line): string => SimulationPresenter::quantity($profile, $line->band),
                     withSorting: false,
                 ),
                 new DataColumn(

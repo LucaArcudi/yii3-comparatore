@@ -45,7 +45,9 @@ foreach (['before', 'after'] as $side) {
     $label = InspectionPresenter::version($row, $side);
     $versionId = $row[$side . '_id'];
     $data[$side] = $canViewOffer && $versionId !== null
-        ? (string) Html::a($label, '/energy/offer/view/' . (int) $row['id'] . '?' . http_build_query(['version' => $versionId, '_return' => $currentUrl]))
+        ? (string) Html::a($label, '/energy/offer/view/' . (int) $row['id'] . '?' . http_build_query([
+            'version' => $versionId, 'edition' => $filters[$side === 'before' ? 'from' : 'to'], '_return' => $currentUrl,
+        ]))
         : Html::encode($label);
 }
 

@@ -13,21 +13,34 @@ final readonly class OfferEstimate
     public BigDecimal $total;
     public ?BigDecimal $energy;
     public ?BigDecimal $annualCharges;
+    public ?BigDecimal $powerCharges;
+    public ?BigDecimal $oneOffCharges;
+    public ?BigDecimal $discounts;
 
     /** @param non-empty-list<OfferCostLine> $lines */
     public function __construct(public array $lines, public BigDecimal|BigRational|null $indexPrice)
     {
-        $energy = $charges = null;
+        $energy = $charges = $power = $once = $discounts = [];
         foreach ($lines as $line) {
-            if ($line->band === OfferComponent::ANNUAL) {
-                $charges = ($charges ?? BigDecimal::zero())->plus($line->amount);
-            } else {
-                $energy = ($energy ?? BigDecimal::zero())->plus($line->amount);
-            }
+            match (true) {
+                $line->discount => $discounts[] = $line->amount,
+                $line->band === OfferComponent::ANNUAL => $charges[] = $line->amount,
+                $line->band === OfferComponent::POWER => $power[] = $line->amount,
+                $line->band === OfferComponent::ONCE => $once[] = $line->amount,
+                default => $energy[] = $line->amount,
+            };
         }
-        $this->energy = $energy;
-        $this->annualCharges = $charges;
-        $this->total = ($energy ?? BigDecimal::zero())->plus($charges ?? BigDecimal::zero());
+        $this->total = BigDecimal::sum(...array_column($lines, 'amount'));
+        $this->energy = $energy === [] ? null : BigDecimal::sum(...$energy);
+        $this->annualCharges = $charges === [] ? null : BigDecimal::sum(...$charges);
+        $this->powerCharges = $power === [] ? null : BigDecimal::sum(...$power);
+        $this->oneOffCharges = $once === [] ? null : BigDecimal::sum(...$once);
+        $this->discounts = $discounts === [] ? null : BigDecimal::sum(...$discounts);
+    }
+
+    public function beforeDiscountsAndOneOffs(): BigDecimal
+    {
+        return $this->total->minus($this->discounts ?? 0)->minus($this->oneOffCharges ?? 0);
     }
 
     public function monthlyAverage(): BigDecimal

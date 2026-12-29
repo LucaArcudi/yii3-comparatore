@@ -33,6 +33,7 @@
         "ext-mbstring": "*",
         "ext-pdo": "*",
         "ext-pdo_mysql": "*",
+        "ext-phar": "*",
         "ext-simplexml": "*",
         "ext-xmlreader": "*",
         "brick/math": "^1.0",
