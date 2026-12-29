@@ -29,28 +29,7 @@ use Yiisoft\Html\Html;
 $body = '';
 foreach ($descriptions as $position => $source) {
     $prefix = isset($editions[$position]) ? $editions[$position] . ' · ' : '';
-    foreach ($source->indices as [$code, $other]) {
-        $body .= Html::div($prefix . SimulationPresenter::indexName($code), ['class' => 'fw-semibold text-break']);
-        if ($other !== '') {
-            $body .= Html::div($other, ['class' => 'text-break mb-2']);
-        }
-    }
-    $terms = '';
-    foreach ($source->components as [$name, $text]) {
-        $terms .= Html::tag('dt', $name) . Html::tag('dd', $text);
-    }
-    foreach ($source->discounts as [$name, $text, $condition]) {
-        $terms .= Html::tag('dt', Translate::t('Sconto') . ' · ' . $name);
-        $terms .= Html::tag('dd', implode(' · ', array_unique(array_filter([$text, $condition], 'strlen'))));
-    }
-    if ($terms !== '') {
-        $body .= Html::tag(
-            'details',
-            Html::tag('summary', $prefix . Translate::t('Descrizioni del venditore'))
-            . Html::tag('dl', $terms, ['class' => 'mt-2 mb-0'])->encode(false),
-            ['class' => 'text-break mb-3'],
-        )->encode(false);
-    }
+    $body .= SimulationPresenter::descriptions($source, $prefix);
 }
 
 if ($canCalculate) {

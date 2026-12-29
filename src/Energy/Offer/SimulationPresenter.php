@@ -10,9 +10,38 @@ use App\Shared\Widgets\Badge;
 use Brick\Math\BigDecimal;
 use Brick\Math\BigRational;
 use Brick\Math\RoundingMode;
+use Yiisoft\Html\Html;
 
 final class SimulationPresenter
 {
+    public static function descriptions(OfferDescriptions $source, string $prefix = ''): string
+    {
+        $body = '';
+        foreach ($source->indices as [$code, $other]) {
+            $body .= Html::div($prefix . self::indexName($code), ['class' => 'fw-semibold text-break']);
+            if ($other !== '') {
+                $body .= Html::div($other, ['class' => 'text-break mb-2']);
+            }
+        }
+        $terms = '';
+        foreach ($source->components as [$name, $text]) {
+            $terms .= Html::tag('dt', $name) . Html::tag('dd', $text);
+        }
+        foreach ($source->discounts as [$name, $text, $condition]) {
+            $terms .= Html::tag('dt', Translate::t('Sconto') . ' · ' . $name);
+            $terms .= Html::tag('dd', implode(' · ', array_unique(array_filter([$text, $condition], 'strlen'))));
+        }
+        if ($terms !== '') {
+            $body .= Html::tag(
+                'details',
+                Html::tag('summary', $prefix . Translate::t('Descrizioni del venditore'))
+                . Html::tag('dl', $terms, ['class' => 'mt-2 mb-0'])->encode(false),
+                ['class' => 'text-break mb-3'],
+            )->encode(false);
+        }
+        return $body;
+    }
+
     public static function badge(bool $canCalculate, bool $partial, bool $differenceOnly = false): string
     {
         return match (true) {

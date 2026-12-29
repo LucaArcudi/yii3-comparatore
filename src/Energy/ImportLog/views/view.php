@@ -33,10 +33,11 @@ if ($catalogId !== null && parse_url($backUrl, PHP_URL_PATH) !== '/energy/catalo
 }
 $this->setParameter('pageActions', (string) Html::div($actions, ['class' => 'app-page-actions'])->encode(false));
 
-$catalog = $data['import_type'] === ImportLogEntity::CATALOG;
+$tracksRemovals = in_array($data['import_type'], [ImportLogEntity::CATALOG, ImportLogEntity::ISTAT], true);
 $readLabel = match ($data['import_type']) {
     ImportLogEntity::PUN => Translate::t('Mensilità lette'),
     ImportLogEntity::TARIFF => Translate::t('Tariffe lette'),
+    ImportLogEntity::ISTAT => Translate::t('Comuni letti'),
     default => Translate::t('Offerte lette'),
 };
 $data['import_type'] = ImportLogPresenter::types()[(string) $data['import_type']];
@@ -56,7 +57,7 @@ echo Detail::render(
         new DataField('new_count', label: Translate::t('Nuove')),
         new DataField('changed_count', label: Translate::t('Modificate')),
         new DataField('unchanged_count', label: Translate::t('Invariate')),
-        ...(!$catalog ? [] : [
+        ...(!$tracksRemovals ? [] : [
             new DataField('removed_count', label: Translate::t('Uscite')),
             new DataField('returned_count', label: Translate::t('Rientrate')),
         ]),

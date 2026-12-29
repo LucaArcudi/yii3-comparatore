@@ -43,6 +43,45 @@ argomenti. Il progetto lascia la pianificazione all'host. Su un VPS con fuso
 `Europe/Berlin` o `Europe/Rome` la pianificazione `15 7 * * *` segue le 07:15
 italiane anche al cambio d'ora.
 
+## Comuni ISTAT
+
+Dopo la migrazione `M202612290001EnergyComparator` **basta il cron di
+`energy:import` già configurato**. Senza argomenti, il comando verifica anche
+l’anagrafica al primo avvio e dopo sette giorni dall’ultimo controllo riuscito,
+anche nei giorni senza nuove offerte. Gli import da XML locali restano offline.
+Il cron delle tariffe e quello del PUN restano invariati.
+
+Per popolare subito i comuni o forzare un controllo in sviluppo esegui
+
+```bash
+docker compose exec -T app ./yii energy:import-municipalities
+```
+
+In produzione, dopo il deploy, l’equivalente dalla directory del progetto è
+
+```bash
+docker compose --env-file .env.prod -f docker/prod/compose.yml -f docker/prod/compose.local.yml exec -T app ./yii energy:import-municipalities
+```
+
+La fonte è l’[elenco ufficiale dei comuni italiani di ISTAT](https://www.istat.it/classificazione/codici-dei-comuni-delle-province-e-delle-regioni/).
+Per lavorare offline salva il [file XLSX nazionale](https://www.istat.it/storage/codici-unita-amministrative/Elenco-comuni-italiani.xlsx)
+in `runtime/` e passa `runtime/Elenco-comuni-italiani.xlsx` come argomento al comando dedicato.
+Il primo foglio verificato il 29 dicembre 2026 contiene 7.894 comuni e 20 regioni.
+Le colonne A, C ed E mantengono i codici testuali di regione, provincia e
+comune. Per esempio, per Firenze i codici sono `09`, `048` e `048017`.
+La colonna B contiene l’unità sovracomunale statistica, che per Firenze vale
+`248`. Si usano anche denominazioni e sigla automobilistica per distinguere gli omonimi.
+
+**Energy → Log importazioni → Comuni ISTAT** mostra ogni tentativo, il file,
+l’impronta e i conteggi. Un comune cessato diventa inattivo e può essere
+riattivato. La struttura del foglio, le celle, i codici univoci e la sequenza
+delle righe sono controllati prima della scrittura. Come protezione da file
+parziali si richiedono almeno 7.000 comuni, tutte le 20 regioni e la perdita di
+al massimo il 10% dei codici attivi. Una riorganizzazione oltre questa soglia
+richiede una verifica della fonte. Un errore mantiene l’ultima anagrafica
+valida e i cataloghi già acquisiti. Il comando segnala l’errore con codice
+di uscita 1 e il cron ritenta al prossimo avvio.
+
 ## Storico PUN
 
 Il comando dedicato individua a ogni esecuzione il link **Prezzi storici (csv)**
@@ -195,6 +234,7 @@ italiano. Edizioni e orari di validità commerciale restano quelli della fonte.
 |---|---|---|
 | Cataloghi | `/energy/catalog` | `ENERGY_CATALOG` |
 | Offerte | `/energy/offer` | `ENERGY_OFFER` |
+| Comparatore | `/energy/comparator` | `ENERGY_COMPARATOR` |
 | Confronto offerte | `/energy/inspection` | `ENERGY_INSPECTION` |
 | Storico PUN | `/energy/market-price` | `ENERGY_MARKET_PRICE` |
 | Log importazioni | `/energy/import-log` | `ENERGY_IMPORT_LOG` |
@@ -273,6 +313,90 @@ La variazione di un prezzo unitario da sola non determina la spesa in bolletta.
 Il confronto è calcolato a richiesta sulle versioni MySQL. L’elenco esamina
 l’XML solo per i codici comuni con impronte diverse e non salva il risultato.
 Il comando di importazione e la sua pianificazione rimangono invariati.
+
+## Comparatore
+
+Apri **Energy → Comparatore**. La migrazione `M202612290001EnergyComparator`
+assegna `ENERGY_COMPARATOR_ACCESS` ad `ADMIN`. Lo stesso permesso protegge
+la ricerca dei comuni. Per accedere allo storico PUN serve anche
+`ENERGY_MARKET_PRICE_ACCESS`. Per aprire le schede e cercare il contratto
+per codice servono `ENERGY_OFFER_ACCESS` ed `ENERGY_OFFER_VIEW_ALL`.
+
+1. Scegli cliente, residenza per il domestico, comune e operazione. Digita almeno
+   due caratteri per cercare il comune o inserisci direttamente le sei cifre ISTAT.
+2. Sostituisci i consumi di esempio con i kWh annui F1, F2 e F3 e indica i kW
+   impegnati. Il mese di attivazione serve ai prezzi e agli sconti a termine.
+3. Scegli fisso, variabile o entrambi. A tutte le offerte indicizzate compatibili
+   si applica lo stesso [PUN](#offerte-indicizzate), storico o manuale.
+   La proposta iniziale usa gli ultimi dodici mesi consecutivi disponibili
+   o l’ultimo mese se la serie è più breve o incompleta. **Senza PUN** lascia
+   in sospeso le offerte che lo richiedono. Inserire zero è un’ipotesi esplicita.
+4. Se necessario, limita pagamento e canale di attivazione. La gestione online
+   per gli sconti è una scelta distinta dal canale di sottoscrizione.
+   Lo sconto per fattura elettronica e domiciliazione bancaria richiede entrambe
+   le scelte. L’opzione verde si applica solo alle offerte che la prevedono.
+5. Seleziona **Solo classifica** o imposta il contratto attuale e premi
+   **Confronta offerte**. Puoi filtrare per nome, codice, partita IVA del
+   venditore e, con un riferimento valido, **Solo più convenienti**.
+
+### Contratto attuale e risparmio
+
+Con **Codice offerta in bolletta** premi **Cerca versioni** e seleziona
+esplicitamente quella che corrisponde al contratto. Lo storico include anche
+le offerte uscite dal catalogo. La data di osservazione indica quando la versione
+è entrata nell’archivio. Verifica eventuali rinnovi in bolletta. Si usano
+i prezzi base ricorrenti, escludendo sconti e costi una tantum. La versione
+selezionata viene omessa dalle alternative. Condizioni a termine, costi
+incompleti o scelte irrisolte impediscono di mostrare un risparmio attendibile.
+
+Se il codice manca, le condizioni sono cambiate o ci sono sconti attivi,
+inserisci i prezzi del contratto. Sono previsti fisso monorario, biorario
+F1/F23, triorario e PUN più spread. Compila il canone mensile e aggiungi
+il dispacciamento in €/kWh solo se è separato. Inserisci nelle altre voci
+il saldo annuo degli importi rimanenti, comprese quote potenza ed eventuali
+sconti ricorrenti con segno negativo. Usa prezzi coerenti con il perimetro
+della stima, esclusi rete, oneri di sistema, accise e IVA.
+
+Per esempio, 3.000 kWh a 0,18 €/kWh comprensivi di dispacciamento e 10 €/mese
+danno 660 €/anno. Con un’alternativa a 396 €/anno il risparmio stimato è
+**264 €/anno**, in media **22 €/mese**. Un valore negativo indica una maggiore
+spesa. Lo stesso profilo e i parametri dell’ultima edizione valgono anche
+per il contratto storico. La classifica ordina i costi del primo anno prima
+dell’arrotondamento, poi per codice a parità di importo. Profilo e risultati
+viaggiano in POST e non vengono salvati. Il cambio pagina ricalcola la classifica.
+
+### Requisiti e offerte fuori classifica
+
+Le [specifiche SII v5.1](https://siiportale.acquirenteunico.it/processi/trasversali/mercato-retail)
+del 23 dicembre 2026 (§6 punti 10 e 12, §7.1 pp. 52–60, tracciato dal
+1° aprile 2026) e gli XSD v5.0 definiscono i codici. Le ipotesi economiche
+sono quelle della [simulazione](#fonti-ufficiali-e-perimetro-della-simulazione).
+
+Si considerano le offerte dell’ultimo catalogo, commercialmente valide
+al momento della richiesta in ora italiana, del tipo di cliente e prezzo
+selezionati. La pagina avvisa se l’edizione è precedente alla data odierna.
+Si verificano `OFFERTA_SINGOLA`, `DOMESTICO_RESIDENTE`, tutte le occorrenze di
+`TIPOLOGIA_ATT_CONTR`, i limiti inclusivi di potenza e consumo, i pagamenti
+e i canali. Senza `ZoneOfferta` l’offerta è nazionale. Altrimenti basta
+la corrispondenza di regione, provincia o comune con l’anagrafica corrente.
+**Escluse per i requisiti** conta la prima incompatibilità per ogni offerta.
+
+- **Classifica** mostra le stime calcolabili per il perimetro indicato.
+  Apri **Requisiti da verificare** per leggere le clausole limitanti del
+  fornitore e le modalità generiche `99` quando la preferenza non è confermata.
+  I testi liberi non determinano automaticamente la sottoscrivibilità.
+  Per durate inferiori all’anno il costo è proiettato su dodici mesi con avviso.
+- **Da approfondire** raccoglie prezzi parziali, parametri mancanti e
+  scelte da completare. La voce verde standard `06` può coprire l’energia
+  da sola. Se sono presenti prezzi energia `04` solo opzionali, la classifica
+  richiede una scelta esplicita. Le sole voci di commercializzazione `02`
+  restano fuori classifica. Verifica le opzioni, il dispacciamento e gli
+  eventuali sconti personalizzati, poi premi **Ricalcola**. Le scelte valgono
+  per la singola versione. Un requisito di sconto `99` non confermato lascia
+  lo sconto escluso.
+- **Non calcolabili** riporta anche gli indici differenti dal PUN e le
+  strutture senza prezzo a consumo utilizzabile. La scheda dell’offerta
+  resta consultabile con i relativi permessi.
 
 ## Simulazione economica
 
@@ -603,6 +727,7 @@ Con un PUN ipotetico di **0,100 €/kWh** si possono stimare anche i costi.
 | `energy_offer_price` | Componenti e sconti della versione, importi decimali, unità, fasce e scaglioni |
 | `energy_market_price` | Indice, mese, prezzo in €/kWh e log dell'ultima modifica |
 | `energy_tariff` | Edizione, parametro elettrico, valore, fonte e log dell’ultima modifica |
+| `energy_municipality` | Codice e nome del comune, provincia, sigla, regione, stato attivo e log dell’ultima modifica |
 | `energy_import_log` | Tipo di importazione, orari, esito, file, impronta, contatori e messaggio |
 
 Una versione compare a partire da `from_catalog_id` e fino **escluso**

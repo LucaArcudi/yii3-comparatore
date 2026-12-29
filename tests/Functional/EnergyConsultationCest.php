@@ -13,8 +13,11 @@ use App\Energy\Catalog\CatalogEntity;
 use App\Energy\Catalog\CatalogRepository;
 use App\Energy\Catalog\CatalogXmlReader;
 use App\Energy\ImportLog\ImportLogEntity;
+use App\Energy\ImportLog\ImportLogRepository;
 use App\Energy\Inspection\InspectionPolicy;
 use App\Energy\MarketPrice\PunImporter;
+use App\Energy\Municipality\MunicipalityEntity;
+use App\Energy\Municipality\MunicipalityRepository;
 use App\Energy\Offer\OfferEntity;
 use App\Energy\Offer\OfferInput;
 use App\Energy\Offer\OfferPolicy;
@@ -683,6 +686,302 @@ final class EnergyConsultationCest
         $this->login('ADMIN');
         $request = $this->indexedOfferRequest(['indexPrice' => '0.1', '_csrf' => '']);
         assertSame(422, $this->runner->runAndGetResponse($request)->getStatusCode());
+    }
+
+    public function comparatorRequiresItsOwnPermission(): void
+    {
+        $this->loginForOffersOnly();
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: '/energy/comparator'));
+        assertSame(403, $response->getStatusCode());
+        assertStringNotContainsString('href="/energy/comparator"', (string) $response->getBody());
+    }
+
+    public function townSearchRequiresComparatorAccess(): void
+    {
+        $this->loginForOffersOnly();
+        $request = new ServerRequest(uri: '/energy/comparator/municipalities?q=Fi', queryParams: ['q' => 'Fi']);
+        assertSame(403, $this->runner->runAndGetResponse($request)->getStatusCode());
+    }
+
+    public function comparatorPostRequiresAccess(): void
+    {
+        $this->loginForOffersOnly();
+        assertSame(403, $this->runner->runAndGetResponse($this->post('/energy/comparator', [], []))->getStatusCode());
+    }
+
+    public function adminCanStartWithoutSavingAProfile(): void
+    {
+        $this->login('ADMIN');
+        $this->comparatorData();
+        $this->importPun();
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: '/energy/comparator'));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('href="/energy/comparator"', $html);
+        assertStringContainsString('name="municipality"', $html);
+        assertStringContainsString('Ultimi 12 mesi', $html);
+        assertStringNotContainsString('Classifica ·', $html);
+    }
+
+    public function adminCanLookUpTowns(): void
+    {
+        $this->login('ADMIN');
+        $this->comparatorData();
+        $request = new ServerRequest(uri: '/energy/comparator/municipalities?q=Fi', queryParams: ['q' => 'Fi']);
+        $response = $this->runner->runAndGetResponse($request);
+        assertSame(['Firenze (FI) · 048017'], json_decode((string) $response->getBody(), true));
+    }
+
+    public function comparatorRanksCompleteCostsAndShowsSellerRestrictionsAsText(): void
+    {
+        $this->login('ADMIN');
+        $this->comparatorData();
+        $html = $this->comparison(['contract' => 'mono', 'rate' => '0,18', 'monthly' => '10', 'cheaper' => '1']);
+        assertStringContainsString('app-admin-grid', $html);
+        assertStringContainsString('Classifica · 2', $html);
+        assertStringContainsString('Da approfondire · 1', $html);
+        assertStringContainsString('Non calcolabili · 1', $html);
+        assertStringContainsString('Zona di fornitura · 1', $html);
+        assertStringContainsString('660,00 €', $html);
+        assertStringContainsString('396,00 €', $html);
+        assertStringContainsString('+264,00 €', $html);
+        assertStringContainsString('+22,00 €', $html);
+        assertStringContainsString('Requisiti da verificare', $html);
+        assertStringContainsString('&lt;script&gt;vincolo&lt;/script&gt;', $html);
+        assertStringNotContainsString('<script>vincolo</script>', $html);
+        assertStringContainsString('/energy/offer/view/', $html);
+        assertStringNotContainsString('EXPENSIVE', $html);
+        assertStringNotContainsString('EXPIRED', $html);
+        assertStringNotContainsString('OTHER-ZONE', $html);
+        assertStringNotContainsString('FUTURE', $html);
+        assertStringNotContainsString('f1=1000', $html);
+    }
+
+    public function comparatorListsVersionsOfARetiredCodeBeforeSimulating(): void
+    {
+        $this->login('ADMIN');
+        $this->comparatorData();
+        $data = ['contract' => 'catalog', 'code' => 'OLD'];
+        $lookup = $this->comparison($data + ['lookup' => '1']);
+        assertStringContainsString('Versione osservata dal', $lookup);
+        assertStringNotContainsString('Classifica ·', $lookup);
+    }
+
+    public function comparatorAcceptsRetiredVersionsAndExcludesEntryBonuses(): void
+    {
+        $this->login('ADMIN');
+        $previous = $this->comparatorData();
+        $data = ['contract' => 'catalog', 'code' => 'OLD'];
+        $html = $this->comparison($data + ['version' => (string) $previous]);
+        assertStringContainsString('Contratto attuale · 600,00 €', $html);
+        assertStringContainsString('+204,00 €', $html);
+        assertTrue(strpos($html, 'CHEAP') < strpos($html, 'EXPENSIVE'));
+    }
+
+    public function comparatorRejectsAnUnrelatedVersion(): void
+    {
+        $this->login('ADMIN');
+        $this->comparatorData();
+        $data = ['contract' => 'catalog', 'code' => 'OLD'];
+        $wrong = $this->comparison($data + ['version' => '999999999']);
+        assertStringContainsString('Seleziona la versione del tuo contratto', $wrong);
+        assertStringNotContainsString('Risparmio annuo', $wrong);
+    }
+
+    public function comparatorUsesOnePunAndTheLatestTariffsEvenForARetiredContract(): void
+    {
+        $this->login('ADMIN');
+        $previous = $this->comparatorData(indexed: true);
+        $this->importPun();
+        $container = $this->runner->getContainer();
+        $logs = $container->get(ImportLogRepository::class);
+        foreach (['2001-02-01' => '0.05', '2001-02-02' => '0.01'] as $date => $amount) {
+            $log = $logs->start(ImportLogEntity::TARIFF);
+            $container->get(TariffRepository::class)->save(
+                new TariffEntity($date, 'pd', BigDecimal::of($amount), TariffEntity::PORTAL, (int) $log->id),
+                true,
+            );
+            $log->status = ImportLogEntity::IMPORTED;
+            $logs->finish($log);
+        }
+        $html = $this->comparison([
+            'contract' => 'catalog', 'code' => 'OLD', 'version' => (string) $previous,
+            'indexMode' => 'year', 'indexPrice' => '9.99', 'priceType' => '02',
+        ]);
+        assertStringContainsString('Contratto attuale · 390,00 €', $html);
+        assertStringContainsString('360,00 €', $html);
+        assertStringContainsString('+30,00 €', $html);
+        assertStringContainsString('INDICIZZATA', $html);
+        assertStringContainsString('&lt;em&gt;Indice&lt;/em&gt;', $html);
+        assertStringNotContainsString('EXPENSIVE', $html);
+    }
+
+    public function missingTariffsBlockSavingsWithoutDiscardingTheRemainingOffers(): void
+    {
+        $this->login('ADMIN');
+        $previous = $this->comparatorData(indexed: true);
+        $html = $this->comparison(['contract' => 'catalog', 'code' => 'OLD', 'version' => (string) $previous, 'cheaper' => '1']);
+        assertStringContainsString('Risparmio non disponibile', $html);
+        assertStringContainsString('Parametro non disponibile per questa edizione.', $html);
+        assertStringContainsString('CHEAP', $html);
+        assertStringNotContainsString('Risparmio annuo', $html);
+    }
+
+    public function comparatorPaginatesAfterSorting(): void
+    {
+        $this->login('ADMIN');
+        $this->comparatorData(16);
+        $first = $this->comparison(['search' => 'EXTRA-']);
+        assertStringContainsString('EXTRA-16', $first);
+        assertStringContainsString('/energy/comparator?page=2', $first);
+        assertStringNotContainsString('EXTRA-01', $first);
+    }
+
+    public function comparatorPreservesTheProfileByPost(): void
+    {
+        $this->login('ADMIN');
+        $this->comparatorData(16);
+        $second = $this->comparison(['search' => 'EXTRA-'], ['page' => '2']);
+        assertStringContainsString('EXTRA-01', $second);
+        assertStringNotContainsString('EXTRA-16', $second);
+        assertStringContainsString('Firenze (FI) · 048017', $second);
+    }
+
+    public function comparatorReviewsIncompleteOffers(): void
+    {
+        $this->login('ADMIN');
+        $this->comparatorData();
+        $html = $this->comparison(['show' => 'review']);
+        assertStringContainsString('OPTIONAL', $html);
+        assertStringContainsString('Seleziona almeno una voce a consumo.', $html);
+        assertStringContainsString('name="choices[', $html);
+        assertStringNotContainsString('CHEAP', $html);
+    }
+
+    public function comparatorRejectsInconsistentTowns(): void
+    {
+        $this->login('ADMIN');
+        $this->comparatorData();
+        $html = $this->comparison(['municipality' => 'Pisa (PI) · 048017']);
+        assertStringContainsString('Scegli un comune', $html);
+        assertStringNotContainsString('Classifica ·', $html);
+    }
+
+    public function comparatorWarnsWhenANewEditionArrives(): void
+    {
+        $this->login('ADMIN');
+        $this->comparatorData();
+        $html = $this->comparison(['edition' => '2000-01-01']);
+        assertStringContainsString('È disponibile un nuovo catalogo', $html);
+    }
+
+    public function comparatorRejectsInvalidCsrf(): void
+    {
+        $this->login('ADMIN');
+        $bad = $this->post('/energy/comparator', [], ['_csrf' => '']);
+        assertSame(422, $this->runner->runAndGetResponse($bad)->getStatusCode());
+    }
+
+    private function loginForComparatorOnly(): void
+    {
+        $container = $this->runner->getContainer();
+        $permission = $container->get(ConnectionInterface::class)->createCommand(
+            "SELECT id FROM core_permission WHERE code = 'ENERGY_COMPARATOR_ACCESS'",
+        )->queryScalar();
+        $container->get(RoleRepository::class)->createWithPermissions(
+            new RoleEntity(name: 'Test comparator only', code: 'TEST_COMPARATOR_ONLY'),
+            [(int) $permission],
+        );
+        $this->login('TEST_COMPARATOR_ONLY');
+        $this->comparatorData();
+        $this->importPun();
+    }
+
+    public function comparatorPermissionAloneDoesNotExposeDetails(): void
+    {
+        $this->loginForComparatorOnly();
+        $html = $this->comparison([]);
+        assertStringContainsString('CHEAP', $html);
+        assertStringNotContainsString('/energy/offer/view/', $html);
+        assertStringNotContainsString('Ultimi 12 mesi', $html);
+        assertStringNotContainsString('Codice offerta in bolletta', $html);
+    }
+
+    public function comparatorPermissionAloneCannotUseHistoricalPun(): void
+    {
+        $this->loginForComparatorOnly();
+        assertStringNotContainsString('Classifica ·', $this->comparison(['indexMode' => 'year']));
+    }
+
+    public function comparatorPermissionAloneCannotReadOldVersionsByPost(): void
+    {
+        $this->loginForComparatorOnly();
+        assertStringNotContainsString('Classifica ·', $this->comparison(['contract' => 'catalog', 'code' => 'OLD', 'version' => '1']));
+    }
+
+    private function comparison(array $values, array $query = []): string
+    {
+        $request = $this->post('/energy/comparator', $query, $values + [
+            'customer' => '02', 'municipality' => '048017', 'power' => '6', 'startMonth' => '2027-01',
+            'f1' => '1000', 'f2' => '1200', 'f3' => '800', 'indexMode' => 'manual', 'indexPrice' => '0,1',
+        ]);
+        $response = $this->runner->runAndGetResponse($request);
+        assertSame(200, $response->getStatusCode());
+        return (string) $response->getBody();
+    }
+
+    private function comparatorData(int $extra = 0, bool $indexed = false): int
+    {
+        $container = $this->runner->getContainer();
+        $logs = $container->get(ImportLogRepository::class);
+        $log = $logs->start(ImportLogEntity::ISTAT);
+        $container->get(MunicipalityRepository::class)->insert([
+            new MunicipalityEntity('048017', 'Firenze', '048', 'Firenze', 'FI', '09', 'Toscana'),
+        ], (int) $log->id);
+        $log->status = ImportLogEntity::IMPORTED;
+        $logs->finish($log);
+        $offers = $container->get(OfferRepository::class);
+        $catalogs = $container->get(CatalogRepository::class);
+        $older = $catalogs->create(new CatalogEntity('2001-02-01', 'old.xml', str_repeat('a', 64)));
+        $latest = $catalogs->create(new CatalogEntity('2001-02-02', 'new.xml', str_repeat('b', 64)));
+        $component = static fn(string $rate): string => EnergyXml::component('Energia', ['01' => $rate]);
+        $prices = [
+            'OLD' => $component('0.2') . EnergyXml::discount('Bonus', '30') . EnergyXml::component('Ingresso', ['' => '10'], '05'),
+            'EXPENSIVE' => $component('0.25'),
+            'CHEAP' => $component('0.10') . EnergyXml::component('Quota', ['' => '96'], '01')
+                . '<CondizioniContrattuali><LIMITANTE>01</LIMITANTE><DESCRIZIONE>&lt;script&gt;vincolo&lt;/script&gt;</DESCRIZIONE></CondizioniContrattuali>',
+            'OPTIONAL' => EnergyXml::component('A scelta', ['01' => '0.04'], type: '02'),
+            'UNSUPPORTED' => EnergyXml::component('Percentuale', ['01' => '1'], '06'),
+            'OTHER-ZONE' => $component('0.01') . '<ZoneOfferta><REGIONE>01</REGIONE></ZoneOfferta>',
+            'EXPIRED' => $component('0.02'), 'FUTURE' => $component('0.03'),
+        ];
+        for ($i = 1; $i <= $extra; $i++) {
+            $prices[sprintf('EXTRA-%02d', $i)] = $component(sprintf('0.%03d', 200 - $i));
+        }
+        $variable = [];
+        if ($indexed) {
+            $index = '<RiferimentiPrezzoEnergia><IDX_PREZZO_ENERGIA>12</IDX_PREZZO_ENERGIA>'
+                . '<ALTRO>&lt;em&gt;Indice&lt;/em&gt;</ALTRO></RiferimentiPrezzoEnergia>'
+                . '<Dispacciamento><TIPO_DISPACCIAMENTO>02</TIPO_DISPACCIAMENTO></Dispacciamento>';
+            $variable = ['OLD' => $index . $component('0.02'), 'INDICIZZATA' => $index . $component('0.01')];
+        }
+        $previous = 0;
+        foreach ($variable + $prices as $code => $terms) {
+            $xml = str_replace(
+                ['</DettaglioOfferta>', '13/10/2026', '10/01/2027'],
+                ['<OFFERTA_SINGOLA>SI</OFFERTA_SINGOLA><TIPOLOGIA_ATT_CONTR>99</TIPOLOGIA_ATT_CONTR></DettaglioOfferta>',
+                    $code === 'FUTURE' ? '01/01/2098' : '01/01/2000', $code === 'EXPIRED' ? '01/02/2000' : '31/12/2099'],
+                EnergyXml::tariff('01', $terms, $code, isset($variable[$code]) ? '02' : '01'),
+            );
+            $node = new SimpleXMLElement($xml, LIBXML_NONET, false, CatalogXmlReader::XML_NAMESPACE);
+            $version = (new OfferInput($node, $xml))->toVersion($offers->create(new OfferEntity($code)), $code === 'OLD' ? $older : $latest);
+            $offers->createVersion($version);
+            if ($code === 'OLD') {
+                $previous = (int) $version->id;
+                $offers->closeVersions([$previous], $latest);
+            }
+        }
+        return $previous;
     }
 
     public function inspectionRequiresSpecificAccess(): void

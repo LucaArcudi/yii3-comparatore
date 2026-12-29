@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Energy\Catalog\Actions as CatalogActions;
+use App\Energy\Comparator\Actions as ComparatorActions;
 use App\Energy\ImportLog\Actions as ImportLogActions;
 use App\Energy\Inspection\Actions as InspectionActions;
 use App\Energy\MarketPrice\Actions as MarketPriceActions;
@@ -28,6 +29,14 @@ return [
         ->middleware(RedirectGuestToLoginMiddleware::class)
         ->action(OfferActions\ViewAction::class)
         ->name('energy/offer/view'),
+    Route::methods([Method::GET, Method::POST], '/energy/comparator')
+        ->middleware(RedirectGuestToLoginMiddleware::class)
+        ->action(ComparatorActions\IndexAction::class)
+        ->name('energy/comparator/index'),
+    Route::get('/energy/comparator/municipalities')
+        ->middleware(RedirectGuestToLoginMiddleware::class)
+        ->action(ComparatorActions\MunicipalitiesAction::class)
+        ->name('energy/comparator/municipalities'),
     Route::get('/energy/inspection')
         ->middleware(RedirectGuestToLoginMiddleware::class)
         ->action(InspectionActions\IndexAction::class)

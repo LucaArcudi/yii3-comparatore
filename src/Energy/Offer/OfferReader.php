@@ -93,6 +93,33 @@ final readonly class OfferReader
             ->orderBy(['first_seen.edition_date' => SORT_DESC]));
     }
 
+    /** @return array<int, array> Versioni anche cessate, indicizzate per ID. */
+    public function versionsByCode(string $code): array
+    {
+        /** @var array<int,array> $versions */
+        $versions = $this->versions()->where(['o.code' => $code])
+            ->orderBy(['first_seen.edition_date' => SORT_DESC])
+            ->indexBy('version_id')->all();
+        return $versions;
+    }
+
+    /** @return iterable<array> Le date commerciali sono già espresse in ora italiana nel tracciato. */
+    public function candidates(string $edition, string $now, string $customer, string $priceType): iterable
+    {
+        $query = $this->atEdition($edition, includeSource: true)
+            ->andWhere(['v.customer_type' => $customer])
+            ->andWhere(['<=', 'v.valid_from', $now])
+            ->andWhere(['>=', 'v.valid_to', $now]);
+        if ($priceType !== '') {
+            $query->andWhere(['v.offer_type' => $priceType]);
+        }
+
+        /** @var array $row */
+        foreach ($query->each() as $row) {
+            yield $row;
+        }
+    }
+
     public function prices(int $versionId): QueryDataReader
     {
         return new QueryDataReader((new Query($this->db))

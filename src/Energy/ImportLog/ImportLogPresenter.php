@@ -19,6 +19,7 @@ final readonly class ImportLogPresenter
             ImportLogEntity::CATALOG => Translate::t('Offerte'),
             ImportLogEntity::PUN => Translate::t('Storico PUN'),
             ImportLogEntity::TARIFF => Translate::t('Tariffe elettriche'),
+            ImportLogEntity::ISTAT => Translate::t('Comuni ISTAT'),
         ];
     }
 
