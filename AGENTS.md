@@ -118,6 +118,13 @@ needed for the requested operations. A read-only screen needs no write form.
 ### Energy in this application
 
 - `Energy` is one module. `Catalog`, `Offer` and `ImportLog` are domains.
+  `Inspection` compares editions and `MarketPrice` owns the PUN history.
+  `Tariff` imports the daily electricity parameters with `energy:import-tariffs`.
+  Use the selected edition in an offer and the newer edition for both sides
+  of an impact simulation. Keep supplier amounts separate from published
+  rates. When the Portal omits PD or PPE, use the ARERA workbook for the
+  edition’s quarter. Keep the source per parameter, retry incomplete dates
+  and never carry prices across quarters. See the Energy guide for offline imports.
   Keep versions and prices under `src/Energy/Offer/`. Use
   `src/Energy/Catalog/CatalogImporter.php` as the reference for operations
   spanning domains. Keep `energy:import` incremental and safe to rerun, with
@@ -127,6 +134,20 @@ needed for the requested operations. A read-only screen needs no write form.
   distinguish catalog presence from commercial validity. A version includes
   its opening edition and excludes its closing edition. Calculate comparisons
   from stored versions on demand. Do not persist comparison results.
+- Before changing Energy, consult the current [SII retail transmission
+  specification and XSDs](https://siiportale.acquirenteunico.it/processi/trasversali/mercato-retail)
+  and the [Portale Offerte calculation rules](https://www.ilportaleofferte.it/portaleOfferte/it/calcolo-bolletta-gas-luce-formula-energia-stima-consumi.page).
+  Check their effective dates against the edition. Record the version, section
+  and any simulation assumptions in [the Energy guide](docs/energy-import.md).
+- Use XML codes, units, bands and periods for calculations. Show supplier
+  descriptions as escaped text. Never infer a price, an index or discount
+  eligibility from keywords, brand names or a dictionary of supplier phrases.
+  Require explicit choices for optional charges and custom discount conditions.
+  Report unsupported or ambiguous data. Keep the same calculation in the
+  offer detail and comparison. Test both against representative XML, including
+  renamed items, optional charges, duplicate entries and access to PUN history.
+  Check the impact on the local catalog in a read-only transaction. Always run
+  database tests with isolated MySQL via `make test`.
 - Use the shared `Grid` for Energy lists, including prices and history.
   Omit the Task card/grid tabs. Follow `src/Energy/Offer/Actions/` for
   read-only access. Lists require `_ACCESS` and details also require

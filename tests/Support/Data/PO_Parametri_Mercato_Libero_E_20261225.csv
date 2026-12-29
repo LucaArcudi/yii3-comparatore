@@ -1,0 +1,19 @@
+nome_parametro,valore,descrizione
+capprod,0.000000,campione
+cdispd,0.016776,campione
+cpty_mrkt_1,0.003765,campione
+cpty_mrkt_2,0.003765,campione
+cpty_mrkt_3,0.010167,campione
+cpty_mrkt_mt,0.006193,campione
+dispbt_d,1.107000,campione
+dispbt_nd,1.107000,campione
+interr,0.001079,campione
+modeol,0.001096,campione
+msd,0.004663,campione
+pcv_a,41.180000,campione
+pcv_c,41.180000,campione
+rst,0.000572,campione
+rstg,0.000000,campione
+terna,0.000717,campione
+uniess,0.003322,campione
+iva_c,0.10,"voce fuori perimetro, da ignorare"

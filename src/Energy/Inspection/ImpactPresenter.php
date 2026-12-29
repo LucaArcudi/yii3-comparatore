@@ -17,10 +17,9 @@ final class ImpactPresenter
             'index_changed' => Translate::t('È cambiato l’indice di riferimento o la sua definizione.'),
             'coefficient' => Translate::t('È cambiato il coefficiente applicato all’indice.'),
             'index_bands' => Translate::t('Le regole di applicazione del prezzo indicizzato mancano o sono cambiate.'),
-            'spread' => Translate::t('Serve uno spread univoco in €/kWh abbinabile nelle due versioni.'),
+            'spread' => Translate::t('Manca una voce a consumo in €/kWh abbinabile nelle due versioni.'),
             'unmatched' => Translate::t('Componente presente in una sola versione.'),
             'incompatible' => Translate::t('Le fasce o le unità di misura sono cambiate.'),
-            'dispatch' => Translate::t('La variazione del dispacciamento è esclusa dalla stima.'),
             default => null,
         };
         if ($message === null) {
@@ -39,11 +38,17 @@ final class ImpactPresenter
         ];
         if ($differenceOnly) {
             // Senza una quotazione dell’indice la spesa di partenza è sconosciuta.
-            if ($impact->energy !== null) {
-                $differences[Translate::t('Variazione dello spread')] = SimulationPresenter::money($impact->energy->difference(), signed: true);
-            }
-            if ($impact->annualCharges !== null) {
-                $differences[Translate::t('Variazione delle quote fisse')] = SimulationPresenter::money($impact->annualCharges->difference(), signed: true);
+            $changes = [
+                Translate::t('Variazione delle voci a consumo') => $impact->energy,
+                Translate::t('Variazione delle quote fisse') => $impact->annualCharges,
+                Translate::t('Variazione della quota potenza') => $impact->powerCharges,
+                Translate::t('Variazione dei costi una tantum') => $impact->oneOffCharges,
+                Translate::t('Effetto degli sconti') => $impact->discounts,
+            ];
+            foreach ($changes as $label => $amount) {
+                if ($amount !== null) {
+                    $differences[$label] = SimulationPresenter::money($amount->difference(), signed: true);
+                }
             }
             return $differences;
         }

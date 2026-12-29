@@ -13,20 +13,33 @@ final readonly class ImpactResult
     public ImpactAmount $total;
     public ?ImpactAmount $energy;
     public ?ImpactAmount $annualCharges;
+    public ?ImpactAmount $powerCharges;
+    public ?ImpactAmount $oneOffCharges;
+    public ?ImpactAmount $discounts;
 
     /** @param list<ImpactLine> $lines */
     public function __construct(public array $lines, public BigDecimal|BigRational|null $indexPrice = null)
     {
-        $energy = $charges = [];
+        $energy = $charges = $power = $once = $discounts = [];
         foreach ($lines as $line) {
-            if ($line->band === OfferComponent::ANNUAL) {
-                $charges[] = $line->amount;
-            } else {
-                $energy[] = $line->amount;
-            }
+            match (true) {
+                $line->discount => $discounts[] = $line->amount,
+                $line->band === OfferComponent::ANNUAL => $charges[] = $line->amount,
+                $line->band === OfferComponent::POWER => $power[] = $line->amount,
+                $line->band === OfferComponent::ONCE => $once[] = $line->amount,
+                default => $energy[] = $line->amount,
+            };
         }
         $this->total = ImpactAmount::sum(array_column($lines, 'amount'));
         $this->energy = $energy === [] ? null : ImpactAmount::sum($energy);
         $this->annualCharges = $charges === [] ? null : ImpactAmount::sum($charges);
+        $this->powerCharges = $power === [] ? null : ImpactAmount::sum($power);
+        $this->oneOffCharges = $once === [] ? null : ImpactAmount::sum($once);
+        $this->discounts = $discounts === [] ? null : ImpactAmount::sum($discounts);
+    }
+
+    public function beforeDiscountsAndOneOffs(): ImpactAmount
+    {
+        return ImpactAmount::sum(array_values(array_filter([$this->energy, $this->annualCharges, $this->powerCharges])));
     }
 }

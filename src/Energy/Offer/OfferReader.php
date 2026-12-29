@@ -66,13 +66,18 @@ final readonly class OfferReader
         return $includeSource ? $query->addSelect(['v.content_hash', 'v.source_xml']) : $query;
     }
 
-    public function getView(int $offerId, ?int $versionId = null): ?array
+    public function getView(int $offerId, ?int $versionId = null, ?string $edition = null): ?array
     {
         $query = $this->versions()
-            ->addSelect(['v.source_xml'])
+            ->addSelect(['v.source_xml', 'c.edition_date'])
+            ->innerJoin(['c' => '{{%energy_catalog}}'], 'first_seen.edition_date <= c.edition_date')
             ->where(['o.id' => $offerId])
-            ->orderBy(['first_seen.edition_date' => SORT_DESC])
+            ->andWhere(['or', ['v.until_catalog_id' => null], 'closed.edition_date > c.edition_date'])
+            ->orderBy(['c.edition_date' => SORT_DESC])
             ->limit(1);
+        if ($edition !== null) {
+            $query->andWhere(['c.edition_date' => $edition]);
+        }
         if ($versionId !== null) {
             $query->andWhere(['v.id' => $versionId]);
         }

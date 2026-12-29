@@ -11,5 +11,8 @@ final readonly class ImpactLine
         public ?string $component,
         public string $band,
         public ImpactAmount $amount,
+        public bool $discount = false,
+        public bool $weighted = false,
+        public ?string $tariff = null,
     ) {}
 }

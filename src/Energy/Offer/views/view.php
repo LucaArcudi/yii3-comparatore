@@ -23,6 +23,7 @@ use Yiisoft\View\WebView;
  * @var string $backUrl
  * @var string $url
  * @var int $versionId
+ * @var string $edition
  * @var QueryDataReader $prices
  * @var QueryDataReader $history
  * @var array<string, string> $pages
@@ -62,7 +63,7 @@ require __DIR__ . '/simulation.php';
 
 // Ogni griglia mantiene la pagina dell'altra e la versione selezionata.
 $pageUrl = static fn(string $grid): Closure => static fn(array $arguments, array $query): string =>
-    $url . '&' . http_build_query([...$pages, 'version' => $versionId, $grid . '_page' => $query['page'] ?? null]) . '#' . $grid;
+    $url . '&' . http_build_query([...$pages, 'edition' => $edition, 'version' => $versionId, $grid . '_page' => $query['page'] ?? null]) . '#' . $grid;
 ?>
 <div id="prices" class="mt-3">
     <?= Grid::render(

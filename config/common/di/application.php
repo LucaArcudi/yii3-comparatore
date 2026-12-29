@@ -7,12 +7,15 @@ use App\Shared\Data\Scope\OwnershipScopeInterface;
 use App\Shared\Params\ApplicationParams;
 use App\Shared\Params\AuthParams;
 use App\Shared\Params\LayoutParams;
+use App\Shared\Services\CurlDownloader;
+use App\Shared\Services\HttpDownloader;
 use App\Shared\Services\PolicyAccessResolver;
 use Psr\Container\ContainerInterface;
 
 /** @var array $params */
 
 return [
+    HttpDownloader::class => CurlDownloader::class,
     ApplicationParams::class => [
         '__construct()' => [
             'name' => $params['application']['name'],

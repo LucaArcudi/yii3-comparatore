@@ -30,7 +30,7 @@ final class SimulationPresenter
         if ($simulation->index !== null && !$simulation->index->allowsManualPrice()) {
             $messages[] = Translate::t('La stima richiede un coefficiente dell’indice pari a 1 o assente.');
         } elseif (!$simulation->canCalculate() && $simulation->components !== []) {
-            $messages[] = Translate::t('Sono disponibili solo quote fisse. Manca un prezzo a consumo utilizzabile per stimare la spesa.');
+            $messages[] = Translate::t('Manca un prezzo a consumo utilizzabile per stimare la spesa.');
         }
         foreach ($simulation->exclusions as [$reason, $component]) {
             $messages[] = self::exclusion($reason, $component);
@@ -42,20 +42,25 @@ final class SimulationPresenter
     {
         $message = match ($reason) {
             'variable' => Translate::t('La stima richiede un’offerta a prezzo fisso o indicizzata con regole riconoscibili.'),
-            'spread' => Translate::t('Serve un solo spread identificabile in €/kWh.'),
+            'spread' => Translate::t('Manca una voce a consumo in €/kWh utilizzabile con l’indice.'),
             'price_type' => Translate::t('La componente richiede un tipo di prezzo non supportato.'),
             'index_invalid' => Translate::t('Serve un solo indice di riferimento con dati validi per ciascuna versione.'),
-            'other_charge' => Translate::t('Voce diversa dallo spread e dalle quote fisse annue.'),
             'duplicate' => Translate::t('Componente o dati del prezzo ripetuti.'),
             'invalid' => Translate::t('Dati del prezzo mancanti o non validi.'),
             'bands' => Translate::t('Fasce mancanti, ripetute o incoerenti.'),
             'unsupported_bands' => Translate::t('Sono supportate le tariffe monorarie, biorarie F1/F23 e triorarie.'),
             'unit' => Translate::t('Unità di misura o quota annua non supportata.'),
-            'tier' => Translate::t('Prezzo legato a scaglioni di consumo.'),
-            'period' => Translate::t('Prezzo valido solo in determinati periodi.'),
-            'discount' => Translate::t('Gli sconti richiedono la verifica delle condizioni di applicazione.'),
-            'regulated' => Translate::t('Le componenti regolate richiedono valori esterni.'),
+            'tier' => Translate::t('Gli scaglioni di consumo sono incompleti o sovrapposti.'),
+            'period' => Translate::t('Periodi di prezzo ambigui o prezzo di riserva mancante.'),
+            'discount' => Translate::t('Sconto escluso. Verifica condizioni, durata e base di calcolo nella scheda del venditore.'),
+            'regulated' => Translate::t('Parametro non disponibile per questa edizione.'),
+            'tariff_invalid' => Translate::t('Codice, importo o tipologia cliente non validi o ripetuti.'),
+            'tariff_conflict' => Translate::t('Corrispettivi di dispacciamento sovrapposti.'),
+            'tariff_date' => Translate::t('Codice di dispacciamento fuori dal periodo di validità.'),
         };
+        if ($reason === 'regulated' || str_starts_with($reason, 'tariff_')) {
+            $component = self::tariff($component);
+        }
 
         return $component === '' ? $message : $component . ' · ' . $message;
     }
@@ -67,9 +72,22 @@ final class SimulationPresenter
             Translate::t('Spesa annua stimata') => self::money($estimate->total),
             Translate::t('Spesa media mensile') => self::money($estimate->monthlyAverage()),
         ];
-        if ($estimate->energy !== null && $estimate->annualCharges !== null) {
-            $values[Translate::t('Voci a consumo annue')] = self::money($estimate->energy);
-            $values[Translate::t('Quote fisse annue')] = self::money($estimate->annualCharges);
+        if ($estimate->oneOffCharges !== null || $estimate->discounts !== null) {
+            $values[Translate::t('Prima di sconti e costi una tantum')] = self::money($estimate->beforeDiscountsAndOneOffs());
+        }
+        $details = [
+            Translate::t('Voci a consumo annue') => $estimate->energy,
+            Translate::t('Quote fisse annue') => $estimate->annualCharges,
+            Translate::t('Quota potenza annua') => $estimate->powerCharges,
+            Translate::t('Costi una tantum') => $estimate->oneOffCharges,
+            Translate::t('Sconti del primo anno') => $estimate->discounts,
+        ];
+        if (count(array_filter($details)) > 1) {
+            foreach ($details as $label => $amount) {
+                if ($amount !== null) {
+                    $values[$label] = self::money($amount);
+                }
+            }
         }
         return $values;
     }
@@ -84,17 +102,161 @@ final class SimulationPresenter
             $label = $input->usesHistory() ? Translate::t('PUN storico') : Translate::t('Indice ipotizzato');
             $heading .= ' · ' . $label . ' ' . self::indexPrice($price);
         }
-        return $heading . ' · ' . self::consumption($profile->kwh());
+        $heading .= ' · ' . self::consumption($profile->kwh());
+        if ($profile->power !== null) {
+            $heading .= ' · ' . self::power($profile->power);
+        }
+        if ($profile->startMonth !== null) {
+            $heading .= ' · ' . Translate::t('Attivazione') . ' ' . MarketPricePresenter::month($profile->startMonth);
+        }
+        return $heading;
     }
 
     public static function band(string $band): string
     {
         return match ($band) {
+            OfferComponent::POWER => Translate::t('Potenza'),
+            OfferComponent::ONCE => Translate::t('Una tantum'),
             OfferComponent::ANNUAL => Translate::t('Quota annua'),
             'F0' => Translate::t('Monoraria'),
             'F23' => 'F2 + F3',
             default => $band,
         };
+    }
+
+    public static function indexName(string $code): string
+    {
+        $label = match ($code) {
+            '01' => Translate::t('PUN Index GME trimestrale'),
+            '08' => Translate::t('PUN Index GME bimestrale'),
+            '12' => Translate::t('PUN Index GME mensile'),
+            '05' => 'PE',
+            default => Translate::t('Indice di riferimento'),
+        };
+        return $label . ' (' . $code . ')';
+    }
+
+    /** @return array<string, string> */
+    public static function conditions(SimulationOptions $options): array
+    {
+        $labels = [
+            'email' => Translate::t('Fatturazione elettronica'),
+            'online' => Translate::t('Gestione online'),
+            'debit' => Translate::t('Domiciliazione bancaria (richiede anche fatturazione elettronica)'),
+            'green' => Translate::t('Energia verde opzionale'),
+        ];
+        foreach ($options->optionalCharges as $key => $name) {
+            $type = match (true) {
+                in_array($key, $options->energyChoices, true) => Translate::t('Voce a consumo'),
+                in_array($key, $options->powerChoices, true) => Translate::t('Quota potenza'),
+                default => Translate::t('Opzione'),
+            };
+            $labels[$key] ??= $type . ' · ' . $name;
+        }
+        $number = 0;
+        foreach ($options->confirmations as $key => $discount) {
+            $labels[$key] = Translate::t('Sconto') . ' ' . ++$number . ' · ' . $discount->name;
+        }
+        return array_intersect_key($labels, array_flip($options->conditions));
+    }
+
+    /**
+     * @param list<string> $editions
+     * @return list<string>
+     */
+    public static function profileWarnings(SimulationInput $input, ConsumptionProfile $profile, array $editions): array
+    {
+        $warnings = [];
+        foreach ($input->options->limits as $i => $limits) {
+            $prefix = isset($editions[$i]) ? $editions[$i] . ' · ' : '';
+            foreach ($limits->violations($profile) as $type => $value) {
+                $warnings[] = $prefix . match ($type) {
+                    'power_min' => Translate::t('Potenza sotto il minimo di {value}.', ['value' => self::power($value)]),
+                    'power_max' => Translate::t('Potenza sopra il massimo di {value}.', ['value' => self::power($value)]),
+                    'consumption_min' => Translate::t('Consumo annuo sotto il minimo di {value}.', ['value' => self::consumption($value)]),
+                    'consumption_max' => Translate::t('Consumo annuo sopra il massimo di {value}.', ['value' => self::consumption($value)]),
+                };
+            }
+        }
+        return $warnings;
+    }
+
+    public static function quantity(ConsumptionProfile $profile, string $band): string
+    {
+        return match ($band) {
+            OfferComponent::ANNUAL, OfferComponent::ONCE => '–',
+            OfferComponent::POWER => $profile->power === null ? '–' : self::power($profile->power),
+            default => self::consumption($profile->kwh($band)),
+        };
+    }
+
+    public static function unitPrice(OfferCostLine $line): string
+    {
+        $rate = $line->rate->toScale(12, RoundingMode::HalfUp)->strippedOfTrailingZeros();
+        return match ($line->band) {
+            OfferComponent::ANNUAL => self::number($rate, minimum: 2) . ' ' . Translate::t('€/anno'),
+            OfferComponent::POWER => self::number($rate, minimum: 2) . ' ' . Translate::t('€/kW/anno'),
+            OfferComponent::ONCE => self::number($rate, minimum: 2) . ' €',
+            default => self::indexPrice($rate),
+        };
+    }
+
+    public static function component(string $name, bool $discount, bool $weighted, ?string $tariff = null): string
+    {
+        if ($tariff !== null) {
+            return self::tariff($tariff) . ($name === '' ? '' : ' · ' . $name);
+        }
+        $label = $discount ? Translate::t('Sconto') . ' · ' . $name : $name;
+        return $weighted ? $label . ' · ' . Translate::t('Prezzo medio applicato') : $label;
+    }
+
+    public static function tariff(string $code): string
+    {
+        $name = match ($code) {
+            'D01' => Translate::t('Dispacciamento TIDE'),
+            'D02' => Translate::t('Dispacciamento maggior tutela (PD)'),
+            'D03' => 'MSD',
+            'D04' => Translate::t('Modulazione eolica'),
+            'D05' => Translate::t('Unità essenziali'),
+            'D06' => Translate::t('Funzionamento Terna'),
+            'D07' => Translate::t('Capacità produttiva'),
+            'D08' => Translate::t('Interrompibilità'),
+            'D09' => Translate::t('Mercato della capacità · Tutele graduali'),
+            'D10' => Translate::t('Mercato della capacità · Maggior tutela'),
+            'D11' => Translate::t('Reintegrazione salvaguardia'),
+            'D12' => Translate::t('Reintegrazione tutele graduali'),
+            'D13' => 'DispBT',
+            'D14' => 'CdispD',
+            'D15' => 'Cdisp',
+            'D99' => Translate::t('Dispacciamento del venditore'),
+            'R01' => Translate::t('Commercializzazione (PCV)'),
+            'R02' => Translate::t('Perequazione (PPE)'),
+            default => Translate::t('Codice sconosciuto'),
+        };
+        return $name . ' (' . $code . ')';
+    }
+
+    /** @param list<string> $allowed
+     * @return array<string,string>
+     */
+    public static function tariffChoices(array $allowed): array
+    {
+        $labels = [];
+        foreach ($allowed as $value) {
+            $labels[$value] = match ($value) {
+                'extra' => Translate::t('Si aggiunge alle altre voci'),
+                'total' => Translate::t('Copre tutto il dispacciamento a consumo'),
+                'ordinary' => Translate::t('Ordinario'),
+                'vulnerable' => Translate::t('Vulnerabile'),
+                default => self::tariff($value),
+            };
+        }
+        return $labels;
+    }
+
+    private static function power(BigDecimal $value): string
+    {
+        return self::number($value->strippedOfTrailingZeros()) . ' kW';
     }
 
     public static function money(BigDecimal $value, bool $signed = false, bool $detail = false): string

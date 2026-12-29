@@ -6,8 +6,6 @@ namespace App\Tests\Unit;
 
 use App\Energy\Inspection\ImpactPresenter;
 use App\Energy\Inspection\ImpactSimulation;
-use App\Energy\Inspection\InspectionComparator;
-use App\Energy\Inspection\InspectionResult;
 use App\Energy\Offer\SimulationInput;
 use App\Energy\Offer\SimulationPresenter;
 use App\Tests\Support\Data\EnergyXml;
@@ -116,9 +114,9 @@ final class EnergySimulationTest extends Unit
             'incompatible' => EnergyXml::tariff('91', EnergyXml::component('Luce', ['01' => '1', '91' => '2'])),
             'unsupported_bands' => EnergyXml::tariff('07', EnergyXml::component('Luce', ['07' => '1', '08' => '2'])),
             'variable' => EnergyXml::tariff('01', $rate . '<RiferimentiPrezzoEnergia/>'),
-            'unit' => EnergyXml::tariff('01', EnergyXml::component('Luce', ['' => '10'], '02')),
+            'unit' => EnergyXml::tariff('01', EnergyXml::component('Luce', ['' => '10'], '06')),
             'code' => EnergyXml::tariff('01', $rate, '0002-D1'),
-            'unmatched' => EnergyXml::tariff('01', EnergyXml::component('Altro', ['01' => '1'])),
+            'unmatched' => EnergyXml::tariff('01', EnergyXml::component('Altro', ['01' => '1'], area: '06')),
         ];
         foreach ($examples as $reason => $xml) {
             $simulation = $this->compare($old, $xml);
@@ -248,10 +246,16 @@ final class EnergySimulationTest extends Unit
             self::assertSame($reason, $simulation->exclusions[0][0]);
         }
         $changed = $this->compare($old, EnergyXml::indexed('01', $parts, extra: '<COEFFICIENTE>1</COEFFICIENTE><ALTRO>Altro</ALTRO>'));
-        self::assertFalse($changed->canCalculate());
+        self::assertTrue($changed->canCalculate());
+        self::assertTrue($changed->index->allowsPunHistory());
+        $other = EnergyXml::indexed('01', $parts, '99', '<ALTRO>A</ALTRO>');
+        self::assertFalse($this->compare($other, str_replace('>A<', '>B<', $other))->canCalculate());
         foreach ([
             EnergyXml::tariff('01', $parts, offerType: '02'),
             EnergyXml::indexed('01', $parts, ''),
+            EnergyXml::indexed('01', $parts, '99'),
+            EnergyXml::indexed('01', $parts, '02'),
+            EnergyXml::indexed('01', $parts, '77'),
             EnergyXml::indexed('01', $parts . '<RiferimentiPrezzoEnergia><IDX_PREZZO_ENERGIA>12</IDX_PREZZO_ENERGIA></RiferimentiPrezzoEnergia>'),
             EnergyXml::indexed('01', $parts, extra: '<IDX_PREZZO_ENERGIA>12</IDX_PREZZO_ENERGIA>'),
             EnergyXml::indexed('01', $parts, extra: '<COEFFICIENTE>abc</COEFFICIENTE>'),
@@ -261,16 +265,31 @@ final class EnergySimulationTest extends Unit
         }
     }
 
-    public function testIndexedOffersRequireOneRecognisableSpreadEvenIfAFeeIsPresent(): void
+    public function testRenamedComponentsArePairedOnlyWhenTheStructuredMatchIsUnique(): void
+    {
+        $a = EnergyXml::indexed('01', EnergyXml::component('Spread', ['01' => '0.01']), extra: EnergyXml::PUN_DESCRIPTION);
+        $b = EnergyXml::indexed('01', EnergyXml::component('Contributo', ['01' => '0.02']), extra: '<ALTRO>PUN</ALTRO>');
+        $impact = $this->compare($a, $b);
+        self::assertSame([], $impact->exclusions);
+        $result = $impact->calculate((new SimulationInput(new Validator()))->toProfile(), BigDecimal::of('0.1'));
+        self::assertTrue($result->total->difference()->isEqualTo(100));
+        self::assertSame([null, 'Spread → Contributo'], array_column($result->lines, 'component'));
+
+        $a = EnergyXml::indexed('01', EnergyXml::component('A', ['01' => '0.01']) . EnergyXml::component('B', ['01' => '0.02']));
+        $b = str_replace(['>A<', '>B<'], ['>C<', '>D<'], $a);
+        self::assertFalse($this->compare($a, $b)->canCalculate());
+    }
+
+    public function testIndexedOffersRequireUsableConsumptionRatesEvenIfAFeeIsPresent(): void
     {
         $fee = EnergyXml::component('Canone', ['' => '96'], '01');
         $spread = EnergyXml::component('SPREAD', ['01' => '0.01']);
         foreach ([
             '',
             $spread . $spread,
-            $spread . EnergyXml::component('Spread PUN', ['01' => '0.02']),
-            str_replace('<MACROAREA>04', '<MACROAREA>06', $spread),
-            EnergyXml::component('SPREAD %', ['01' => '0.1']),
+            str_replace('<TIPOLOGIA>01', '<TIPOLOGIA>XX', $spread),
+            str_replace('<MACROAREA>04', '<MACROAREA>99', $spread),
+            EnergyXml::component('SPREAD %', ['01' => '0.1'], '06'),
             EnergyXml::component('Spread', ['01' => '1'], '06'),
             EnergyXml::component('Spread', ['02' => '0.1']),
             EnergyXml::component('Spread', ['01' => '0.1'], extra: '<CONSUMO_DA>0</CONSUMO_DA>'),
@@ -289,16 +308,16 @@ final class EnergySimulationTest extends Unit
         $after = EnergyXml::indexed('01', EnergyXml::component('Spread', ['01' => '0.01'])
             . EnergyXml::component('Capacità', ['01' => '0.03']) . '<Sconto><NOME>Bonus</NOME></Sconto>');
         $simulation = $this->compare($before, $after);
-        self::assertSame([['other_charge', 'Capacità'], ['discount', '']], $simulation->exclusions);
+        self::assertSame([['discount', 'Bonus']], $simulation->exclusions);
         $result = $simulation->calculate((new SimulationInput(new Validator()))->toProfile());
-        self::assertCount(1, $result->lines);
-        self::assertSame('-100.00', (string) $result->total->difference());
+        self::assertSame(['Spread', 'Capacità'], array_column($result->lines, 'component'));
+        self::assertSame('100.00', (string) $result->total->difference());
         $estimate = $simulation->calculate((new SimulationInput(new Validator()))->toProfile(), BigDecimal::of('0.10'));
-        self::assertTrue($estimate->total->before->isEqualTo(1200));
-        self::assertTrue($estimate->total->after->isEqualTo(1100));
+        self::assertTrue($estimate->total->before->isEqualTo(1300));
+        self::assertTrue($estimate->total->after->isEqualTo(1400));
     }
 
-    public function testDiscountsTiersAndValidityRulesAreExcludedFromPartialTotals(): void
+    public function testIncompleteDiscountsTiersAndValidityRulesAreExcludedFromPartialTotals(): void
     {
         $tier = '<CONSUMO_DA>0</CONSUMO_DA><CONSUMO_A>500</CONSUMO_A>';
         $period = '<PeriodoValidita><DURATA>6</DURATA></PeriodoValidita>';
@@ -319,7 +338,6 @@ final class EnergySimulationTest extends Unit
 
     private function compare(string $before, string $after): ImpactSimulation
     {
-        $comparison = InspectionResult::modified((new InspectionComparator())->changes($before, $after));
-        return ImpactSimulation::fromVersions($before, $after, $comparison);
+        return ImpactSimulation::fromVersions($before, $after);
     }
 }

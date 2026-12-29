@@ -9,13 +9,24 @@ use InvalidArgumentException;
 
 final readonly class ConsumptionProfile
 {
+    /**
+     * @param list<string> $conditions
+     * @param array<string,string> $tariffChoices
+     */
     public function __construct(
         public BigDecimal $f1,
         public BigDecimal $f2,
         public BigDecimal $f3,
+        public ?BigDecimal $power = null,
+        public array $conditions = [],
+        public ?string $startMonth = null,
+        public array $tariffChoices = [],
     ) {
         if ($f1->isNegative() || $f2->isNegative() || $f3->isNegative()) {
             throw new InvalidArgumentException('I consumi devono essere non negativi.');
+        }
+        if ($power !== null && !$power->isPositive()) {
+            throw new InvalidArgumentException('La potenza impegnata deve essere positiva.');
         }
     }
 

@@ -22,9 +22,13 @@ final readonly class SimulationForm
     ) {}
 
     /** @return array{input: SimulationInput, punHistory: ?PunHistory, errors: array<string, list<string>>, profile: ?ConsumptionProfile} */
-    public function prepare(ServerRequestInterface $request, ?OfferIndex $index, bool $comparison): array
+    public function prepare(ServerRequestInterface $request, ?OfferIndex $index, bool $comparison, ?SimulationOptions $options): array
     {
-        $input = new SimulationInput($this->validator, requireIndexPrice: !$comparison && $index !== null);
+        $input = new SimulationInput(
+            $this->validator,
+            requireIndexPrice: !$comparison && $index !== null,
+            options: $options ?? new SimulationOptions(),
+        );
         $history = null;
         if ($index?->allowsPunHistory() && $this->marketPricePolicy->canAccess()) {
             $history = $this->marketPrices->punHistory();

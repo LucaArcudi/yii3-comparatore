@@ -22,7 +22,13 @@ use App\Energy\MarketPrice\PunCsvReader;
 use App\Energy\MarketPrice\PunImporter;
 use App\Energy\Offer\OfferReader;
 use App\Energy\Offer\OfferRepository;
+use App\Energy\Tariff\Commands\ImportTariffsCommand;
+use App\Energy\Tariff\TariffCsvReader;
+use App\Energy\Tariff\TariffImporter;
+use App\Energy\Tariff\TariffReader;
+use App\Energy\Tariff\TariffRepository;
 use App\Tests\Support\Data\EnergyXml;
+use App\Tests\Support\Data\TariffDownloads;
 use Codeception\Attribute\Group;
 use Codeception\Test\Unit;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -170,7 +176,7 @@ final class EnergyImportSqlTest extends Unit
             $log = $this->importer->run([$file], count($offers))[0];
             self::assertSame(ImportLogEntity::IMPORTED, $log->status);
         }
-        $reader = new InspectionReader($this->db, new OfferReader($this->db), new InspectionComparator());
+        $reader = new InspectionReader($this->db, new OfferReader($this->db), new InspectionComparator(), new TariffReader($this->db));
         $dates = ['from' => '2026-12-18', 'to' => '2026-12-20'];
         $index = $reader->getIndex($dates + ['status' => 'all']);
         self::assertSame(7, $index['reader']->count());
@@ -349,6 +355,127 @@ final class EnergyImportSqlTest extends Unit
             $other->releaseLock();
         }
         self::assertSame(13, $this->punImporter()->run($file)->new);
+    }
+
+    public function testTariffsAreIdempotentByEditionAndIncompleteCorrectionsAreRejected(): void
+    {
+        $reader = new TariffReader($this->db);
+        $http = new TariffDownloads();
+        $loader = $this->tariffImporter($http);
+        $command = new CommandTester(new ImportTariffsCommand($loader));
+        $name = 'PO_Parametri_Mercato_Libero_E_20261225.csv';
+        $path = $this->directory . '/' . $name;
+        $csv = (string) file_get_contents(__DIR__ . '/../Support/Data/' . $name);
+        $a = $this->file('20261225', EnergyXml::catalog(EnergyXml::offer('001')));
+        $b = $this->file('20261226', EnergyXml::catalog(EnergyXml::offer('001')));
+        $this->importer->run([$a, $b]);
+        self::assertSame(['2026-12-26', '2026-12-25'], $reader->pending());
+        file_put_contents($path, $csv);
+        [$first] = iterator_to_array($loader->run($path));
+        self::assertSame(19, $first->new);
+        self::assertSame(hash_file('sha256', $path), $first->fileSha256);
+        self::assertSame(['2026-12-26'], $reader->pending());
+        self::assertSame(0, $command->execute(['file' => $path]));
+        self::assertStringContainsString('[skipped]', $command->getDisplay());
+        file_put_contents($path, str_replace('0.016776', '0.016776000001', $csv));
+        [$corrected] = iterator_to_array($loader->run($path));
+        self::assertSame([1, 18], [$corrected->changed, $corrected->unchanged]);
+        file_put_contents($path, str_replace('msd,', 'unknown,', $csv));
+        self::assertSame(1, $command->execute(['file' => $path]));
+        self::assertSame(1, $command->execute(['--date' => '2026-02-31']));
+        $rates = $reader->forEdition('2026-12-25');
+        self::assertSame('0.016776000001', (string) $rates->values['cdispd']);
+        self::assertSame('-0.01027', (string) $rates->values['ppe']);
+        self::assertSame('sen', $rates->supplements['pd']);
+        self::assertSame([], $http->requests);
+        self::assertSame([], $reader->forEdition('2026-12-26')->values);
+        self::assertSame(19, $this->countRows('energy_tariff'));
+        self::assertSame(1, $this->countRows("energy_tariff WHERE import_log_id = $corrected->id"));
+        self::assertSame(5, (new ImportLogReader($this->db))->getIndex(['import_type' => 'tariff'])->count());
+        self::assertSame(2, $this->countRows("energy_import_log WHERE status = 'failed' AND import_type = 'tariff' AND finished_at IS NOT NULL"));
+        self::assertSame(2, (new CatalogReader($this->db))->getIndex()->count());
+    }
+
+    public function testDailyTariffsRecoverMissingEditionsAfterLatePublicationAndPreserveCorrections(): void
+    {
+        $http = new TariffDownloads();
+        $http->xlsx = TariffDownloads::workbook(['ott-dic 2026' => ['Ottobre - Dicembre 2026', '0.01773', '-0.01027']]);
+        $reader = new TariffReader($this->db);
+        $command = new CommandTester(new ImportTariffsCommand($this->tariffImporter($http)));
+        $this->importer->run([
+            $this->file('20270101', EnergyXml::catalog(EnergyXml::offer('001'))),
+            $this->file('20270102', EnergyXml::catalog(EnergyXml::offer('001'))),
+        ]);
+        self::assertSame(0, $command->execute([]));
+        self::assertStringContainsString('Trimestre ARERA gen-mar 2027 non disponibile', $command->getDisplay());
+        self::assertSame(['2027-01-02', '2027-01-01'], $reader->pending());
+        self::assertCount(4, $http->requests);
+        self::assertSame(34, $this->countRows('energy_tariff'));
+        self::assertArrayNotHasKey('pd', $reader->forEdition('2027-01-01')->values);
+
+        $http->xlsx = TariffDownloads::workbook(['gen-mar 2027' => ['Gennaio - Marzo 2027', '0.015', '-0.001']]);
+        self::assertSame(0, $command->execute([]));
+        self::assertSame(2, substr_count($command->getDisplay(), 'Nuove 2'));
+        self::assertSame(['2027-01-02'], $reader->pending());
+        self::assertSame(4, $this->countRows("energy_tariff WHERE source = 'arera'"));
+        self::assertSame(2, $this->countRows("energy_import_log WHERE message LIKE '%E2027-smt.xlsx%' AND new_count = 2"));
+        self::assertSame('-0.001', (string) $reader->forEdition('2027-01-01')->values['ppe']);
+        self::assertSame(0, $command->execute([]));
+        self::assertStringContainsString('[skipped]', $command->getDisplay());
+        self::assertStringContainsString('invariate 19', $command->getDisplay());
+
+        $http->xlsx = TariffDownloads::workbook(['gen-mar 2027' => ['Gennaio - Marzo 2027', '0.015', '0.002']]);
+        self::assertSame(0, $command->execute(['--date' => '2027-01-01']));
+        self::assertStringContainsString('rettificate 1', $command->getDisplay());
+        self::assertSame('0.002', (string) $reader->forEdition('2027-01-01')->values['ppe']);
+        $http->xlsx = 'ARERA temporaneamente non disponibile';
+        self::assertSame(0, $command->execute(['--date' => '2027-01-01']));
+        self::assertStringContainsString('Avviso', $command->getDisplay());
+        self::assertSame('0.002', (string) $reader->forEdition('2027-01-01')->values['ppe']);
+        self::assertSame(38, $this->countRows('energy_tariff'));
+    }
+
+    public function testTariffSourcesAreTrackedAndUnnecessaryDownloadsAreSkipped(): void
+    {
+        $http = new TariffDownloads();
+        $http->xlsx = TariffDownloads::workbook(['ott-dic 2026' => ['Ottobre - Dicembre 2026', '0.01773', '-0.01027']]);
+        $reader = new TariffReader($this->db);
+        $command = new CommandTester(new ImportTariffsCommand($this->tariffImporter($http)));
+        $input = ['--date' => '2026-12-25'];
+        self::assertSame(0, $command->execute($input));
+        self::assertStringContainsString('PD da ARERA', $command->getDisplay());
+        self::assertSame(2, $this->countRows("energy_tariff WHERE source = 'arera'"));
+        $http->html = '';
+        self::assertSame(0, $command->execute($input));
+        self::assertStringContainsString('Avviso', $command->getDisplay());
+        self::assertStringContainsString('[skipped]', $command->getDisplay());
+
+        $http->requests = [];
+        $manual = $this->directory . '/tutela.csv';
+        file_put_contents($manual, "dal,al,pd,ppe\n2026-10-01,2026-12-31,0.01773,-0.009");
+        self::assertSame(0, $command->execute($input + ['--tutela' => $manual]));
+        self::assertCount(1, $http->requests);
+        self::assertSame(2, $this->countRows("energy_tariff WHERE source = 'csv'"));
+        $http->csv = rtrim($http->csv) . "\npd,0,PD\nppe,-0.009,PPE";
+        self::assertSame(0, $command->execute($input));
+        self::assertCount(2, $http->requests);
+        $rates = $reader->forEdition('2026-12-25');
+        self::assertSame([], $rates->supplements);
+        self::assertTrue($rates->values['pd']->isZero());
+        self::assertSame(19, $this->countRows("energy_tariff WHERE source = 'portal'"));
+    }
+
+    private function tariffImporter(TariffDownloads $http): TariffImporter
+    {
+        return new TariffImporter(
+            $this->db,
+            new TariffRepository($this->db),
+            new TariffReader($this->db),
+            new ImportLogRepository($this->db),
+            new TariffCsvReader(),
+            new OfferPortal($http),
+            $http,
+        );
     }
 
     private function punImporter(): PunImporter

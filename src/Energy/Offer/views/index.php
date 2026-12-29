@@ -158,7 +158,8 @@ echo Grid::render(
             withSorting: false,
             visible: $canView,
             content: static fn(array $row): string => CrudActions::viewLink(
-                '/energy/offer/view/' . (int) $row['id'] . '?version=' . (int) $row['version_id'] . '&_return=' . rawurlencode($currentUrl),
+                '/energy/offer/view/' . (int) $row['id'] . '?version=' . (int) $row['version_id']
+                . (in_array($edition, $editions, true) ? '&edition=' . $edition : '') . '&_return=' . rawurlencode($currentUrl),
                 label: Translate::t('Apri offerta'),
             ),
             encodeContent: false,
