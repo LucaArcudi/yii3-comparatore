@@ -8,7 +8,7 @@ use Brick\Math\BigDecimal;
 use DomainException;
 use SimpleXMLElement;
 
-/** Importo riconoscibile nei primi dodici mesi, prima delle imposte. */
+/** Importo riconoscibile nei primi dodici mesi e posizione rispetto all'IVA. */
 final readonly class OfferDiscount
 {
     /** @param list<string> $conditions */
@@ -19,14 +19,16 @@ final readonly class OfferDiscount
         public array $conditions,
         public ?OfferPeriod $period,
         public string $conditionDescription,
+        public bool $afterVat,
     ) {}
 
-    public static function fromNode(SimpleXMLElement $node): ?self
+    public static function fromNode(SimpleXMLElement $node, bool $domestic = false): ?self
     {
         $name = trim((string) $node->NOME);
+        $vat = trim((string) $node->IVA_SCONTO);
         if ($name === '' || count($node->NOME ?? []) !== 1 || count($node->PrezziSconto ?? []) !== 1
             || count($node->Condizione ?? []) !== 1 || count($node->VALIDITA ?? []) !== 1
-            || count($node->IVA_SCONTO ?? []) !== 1 || trim((string) $node->IVA_SCONTO) !== '01'
+            || count($node->IVA_SCONTO ?? []) !== 1 || !in_array($vat, ['01', '02'], true)
             || !in_array(trim((string) $node->VALIDITA), ['01', '02'], true)) {
             return null;
         }
@@ -56,6 +58,7 @@ final readonly class OfferDiscount
         $description = trim((string) $condition->DESCRIZIONE_CONDIZIONE);
         $conditions = self::conditions($condition, $name, $description);
         if ($band === null || $conditions === null
+            || ($vat === '02' && (!$domestic || !in_array($band, [OfferComponent::ONCE, OfferComponent::ANNUAL], true)))
             || count($node->CODICE_COMPONENTE_FASCIA ?? []) > 1
             || (isset($node->CODICE_COMPONENTE_FASCIA) && !str_starts_with($band, 'F'))) {
             return null;
@@ -68,7 +71,7 @@ final readonly class OfferDiscount
         if ($period !== null && $band === OfferComponent::ONCE) {
             return null;
         }
-        return new self($name, $band, BigDecimal::of($amount), $conditions, $period, $description);
+        return new self($name, $band, BigDecimal::of($amount), $conditions, $period, $description, $vat === '02');
     }
 
     /** @return list<string>|null */

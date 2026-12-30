@@ -10,6 +10,12 @@ use Brick\Math\BigRational;
 /** Parametri di una singola edizione, senza ricorrere a trimestri precedenti o successivi. */
 final readonly class TariffRates
 {
+    public const DOMESTIC = [
+        'sigma1', 'sigma2', 'sigma3', 'uc3', 'uc6p_d', 'uc6s_d',
+        'asos_dr', 'asos_dnr_f', 'asos_dnr_v', 'arim_dr', 'arim_dnr_f', 'arim_dnr_v',
+        'acc_c_nr', 'acc_c_r_h', 'acc_c_r_l', 'iva_c',
+    ];
+
     /**
      * @param array<string, BigDecimal> $values
      * @param array<string,string> $supplements Fonte per ogni parametro integrato fuori dal Portale.
@@ -19,6 +25,12 @@ final readonly class TariffRates
         public array $values,
         public array $supplements = [],
     ) {}
+
+    /** @return list<string> Lo zero pubblicato è un valore valido. */
+    public function missingDomestic(): array
+    {
+        return array_values(array_diff(self::DOMESTIC, array_keys($this->values)));
+    }
 
     public function needsSupplement(string $code): bool
     {

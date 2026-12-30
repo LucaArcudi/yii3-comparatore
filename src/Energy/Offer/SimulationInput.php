@@ -29,10 +29,14 @@ final class SimulationInput implements RulesProviderInterface
     public string $f2 = '3000';
     public string $f3 = '3000';
     public ?string $power = '';
+    public string $residence = '';
     public string $startMonth = '';
     /** @var list<string> */
     public array $conditions = [];
     private bool $invalidConditions = false;
+    /** @var array<string,string> */
+    public array $fixedFees = [];
+    private bool $invalidFixedFees = false;
     /** @var array<string,string> */
     public array $tariffChoices = [];
     private bool $invalidTariffs = false;
@@ -76,6 +80,10 @@ final class SimulationInput implements RulesProviderInterface
         }
         $power = array_key_exists('power', $data) ? $data['power'] : '';
         $this->power = is_string($power) ? trim($power) : null;
+        if ($this->options->domestic) {
+            $residence = $data['residence'] ?? '';
+            $this->residence = is_string($residence) ? trim($residence) : 'invalid';
+        }
         if ($this->options->needsStartMonth) {
             $startMonth = $data['startMonth'] ?? null;
             $this->startMonth = is_string($startMonth) ? trim($startMonth) : '';
@@ -94,6 +102,21 @@ final class SimulationInput implements RulesProviderInterface
                     break;
                 }
                 $this->conditions[] = $option;
+            }
+        }
+        $fees = $data['fixedFees'] ?? [];
+        $this->fixedFees = [];
+        $this->invalidFixedFees = !is_array($fees) || array_diff_key($fees, $this->options->fixedFees) !== [];
+        if (!$this->invalidFixedFees) {
+            foreach ($fees as $key => $value) {
+                if ($value === '') {
+                    continue;
+                }
+                if (!is_string($key) || !in_array($value, ['0', '1'], true)) {
+                    $this->invalidFixedFees = true;
+                    break;
+                }
+                $this->fixedFees[$key] = $value;
             }
         }
         $choices = $data['tariffs'] ?? [];
@@ -138,6 +161,9 @@ final class SimulationInput implements RulesProviderInterface
             ),
         ]);
         $powerError = Translate::t('Inserisci una potenza in kW maggiore di zero, con al massimo tre decimali.');
+        if ($this->options->domestic) {
+            $rules['residence'] = [new In(['', '01', '02'], strict: true, message: Translate::t('Seleziona un valore valido.'))];
+        }
         $rules['power'] = [];
         if ($this->options->needsPower()) {
             $rules['power'][] = new Required(message: Translate::t('Inserisci la potenza impegnata indicata in bolletta.'));
@@ -190,6 +216,9 @@ final class SimulationInput implements RulesProviderInterface
     public function validate(): Result
     {
         $result = $this->validator->validate($this, $this->getRules());
+        if ($this->invalidFixedFees) {
+            $result->addError(Translate::t('Verifica le scelte per le quote fisse di questa simulazione.'), valuePath: ['fixedFees']);
+        }
         if ($this->invalidTariffs) {
             $result->addError(Translate::t('Seleziona solo i corrispettivi proposti per il tuo profilo.'), valuePath: ['tariffs']);
         }
@@ -221,6 +250,8 @@ final class SimulationInput implements RulesProviderInterface
             $this->conditions,
             $this->startMonth === '' ? null : $this->startMonth,
             $this->tariffChoices,
+            $this->fixedFees,
+            $this->residence === '' ? null : $this->residence === '01',
         );
     }
 

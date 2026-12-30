@@ -92,7 +92,7 @@ final readonly class OfferCharges
             $rates,
             $errors,
             self::choices($codes, $rates, $customer),
-            $codes === [] ? null : $date,
+            $date,
             $supplements,
             $name,
             $tariffs->values['rstg'] ?? null,

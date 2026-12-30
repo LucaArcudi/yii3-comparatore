@@ -15,6 +15,7 @@ final readonly class OfferLimits
         public ?BigDecimal $maximumPower = null,
         public ?BigDecimal $minimumConsumption = null,
         public ?BigDecimal $maximumConsumption = null,
+        private string $residence = '',
     ) {}
 
     public static function fromOffer(SimpleXMLElement $offer): self
@@ -25,7 +26,13 @@ final readonly class OfferLimits
             self::limit((string) $terms?->POTENZA_MAX),
             self::limit((string) $terms?->CONSUMO_MIN),
             self::limit((string) $terms?->CONSUMO_MAX),
+            trim((string) $offer->DettaglioOfferta?->DOMESTICO_RESIDENTE),
         );
+    }
+
+    public function allowsResidence(bool $resident): bool
+    {
+        return in_array($this->residence, ['', '03', $resident ? '01' : '02'], true);
     }
 
     public function hasPowerLimits(): bool

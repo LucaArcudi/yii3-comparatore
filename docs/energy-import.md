@@ -152,11 +152,19 @@ docker compose exec -T app ./yii energy:import-tariffs
 
 Il comando scarica dal [Portale Offerte](https://www.ilportaleofferte.it/portaleOfferte/it/open-data.page)
 il CSV **Offerte Mercato Libero → Elettrico → Parametri** per l’ultima edizione,
-per le date senza parametri e per quelle senza PD o PPE. Controlla **Energy → Log
+per le date senza parametri e per quelle senza PD, PPE o uno dei 16 valori
+per la [bolletta domestica](#bolletta-domestica). Controlla **Energy → Log
 importazioni → Tariffe elettriche**. Ogni data ha un log e una transazione.
 Il codice di uscita è 1 se almeno un import fallisce. Si possono ritentare le
 date mancanti con lo stesso comando. Un’esecuzione senza cataloghi lo segnala
 e termina senza scaricare dati.
+
+Al primo avvio dopo l’aggiornamento il comando completa anche le edizioni
+storiche, finché i relativi CSV sono disponibili sul Portale. Non occorrono
+nuovi cron o migrazioni. Se manca un parametro domestico, il log ne indica
+il codice. Si conservano gli altri valori validi e si riprova al prossimo
+avvio. Uno zero pubblicato è un valore valido. Nessun campo mancante viene
+sostituito con zero o con un valore di un’altra edizione.
 
 Una rettifica modifica solo i parametri il cui prezzo o la cui fonte sono cambiati.
 Il log registra il nome e l’impronta del CSV del Portale, il file ARERA consultato
@@ -338,6 +346,10 @@ per codice servono `ENERGY_OFFER_ACCESS` ed `ENERGY_OFFER_VIEW_ALL`.
 5. Seleziona **Solo classifica** o imposta il contratto attuale e premi
    **Confronta offerte**. Puoi filtrare per nome, codice, partita IVA del
    venditore e, con un riferimento valido, **Solo più convenienti**.
+6. In **Da approfondire**, cerca le [quote fisse da verificare](#quote-fisse-da-verificare).
+   Apri **Opzioni e condizioni per gli sconti**, scegli **Includi** oppure
+   **Escludi** per ogni quota e premi **Ricalcola**. L’offerta entra in
+   classifica quando tutti i dati necessari sono disponibili.
 
 ### Contratto attuale e risparmio
 
@@ -354,12 +366,17 @@ inserisci i prezzi del contratto. Sono previsti fisso monorario, biorario
 F1/F23, triorario e PUN più spread. Compila il canone mensile e aggiungi
 il dispacciamento in €/kWh solo se è separato. Inserisci nelle altre voci
 il saldo annuo degli importi rimanenti, comprese quote potenza ed eventuali
-sconti ricorrenti con segno negativo. Usa prezzi coerenti con il perimetro
-della stima, esclusi rete, oneri di sistema, accise e IVA.
+sconti ricorrenti imponibili con segno negativo. Inserisci solo importi di
+vendita prima delle imposte. Per i domestici il calcolo aggiunge rete,
+oneri di sistema, accisa e IVA al contratto attuale e alle alternative.
+Per un contratto onnicomprensivo usa la versione da catalogo, perché il modulo
+manuale richiede il prezzo di vendita separato.
 
 Per esempio, 3.000 kWh a 0,18 €/kWh comprensivi di dispacciamento e 10 €/mese
-danno 660 €/anno. Con un’alternativa a 396 €/anno il risparmio stimato è
-**264 €/anno**, in media **22 €/mese**. Un valore negativo indica una maggiore
+danno 660 €/anno di vendita. Con un’alternativa a 396 €/anno il risparmio
+sulla vendita è 264 €/anno. Per due tariffe domestiche ordinarie con le
+stesse spese di rete, oneri, accisa e IVA al 10%, il risparmio sale a
+**290,40 €/anno**, in media **24,20 €/mese**. Un valore negativo indica una maggiore
 spesa. Lo stesso profilo e i parametri dell’ultima edizione valgono anche
 per il contratto storico. La classifica ordina i costi del primo anno prima
 dell’arrotondamento, poi per codice a parità di importo. Profilo e risultati
@@ -486,7 +503,8 @@ questa differenza per 12. Quando si possono stimare entrambi i costi, la
 variazione percentuale usa come base il primo e mostra un trattino se è zero.
 
 - **Calcolabile** indica che le componenti previste dalla simulazione sono
-  utilizzabili. La stima esclude imposte, costi di rete e altri oneri di bolletta.
+  utilizzabili. Per il domestico con profilo e parametri completi si calcola
+  anche la spesa comprensiva di rete, oneri, accisa e IVA.
 - **Differenza calcolabile** indica che si può isolare la variazione delle
   voci del venditore a parità di indice.
 - **Parzialmente calcolabile** mostra l’importo delle sole voci utilizzabili
@@ -495,9 +513,70 @@ variazione percentuale usa come base il primo e mostra un trattino se è zero.
 - **Non calcolabile** indica che mancano voci utilizzabili o che le regole
   di prezzo sono incompatibili. Il dettaglio ne spiega il motivo.
 
-Restano fuori dal calcolo le fasce peak/off-peak, le voci ambigue, le perdite
-aggiuntive, le tariffe di rete, gli oneri generali di sistema e le imposte.
-Il totale riguarda solo le voci incluse.
+Restano fuori dal calcolo le fasce peak/off-peak, le voci ambigue e le perdite
+aggiuntive. Per **Altri usi** il confronto resta limitato alla vendita.
+
+### Bolletta domestica
+
+Per le offerte elettriche con `TIPO_CLIENTE=01`, indica **residenza**, **potenza
+impegnata** e consumi annui. `DOMESTICO_RESIDENTE` è un requisito di adesione
+del venditore. La residenza usata per il calcolo viene dal profilo.
+In **Offerte** e **Confronto offerte** puoi lasciare incompleto il profilo,
+se i prezzi e i limiti lo consentono. In quel caso si vedono solo le voci
+disponibili con un avviso di stima parziale. Le stime parziali e le quote
+ancora da verificare non partecipano alla classifica domestica.
+
+Il riepilogo distingue il primo anno di vendita dalle altre spese. La griglia
+mostra il dettaglio delle voci del venditore. Per entrambe le versioni nel
+confronto si usano i parametri dell’edizione più recente. Nel comparatore
+si usa l’ultimo catalogo, anche per il contratto attuale. Se la versione
+storica contiene incentivi di ingresso o costi una tantum, il riferimento
+li esclude e ricalcola l’IVA. Senza quotazione dell’indice, **Solo variazioni**
+isola la differenza delle voci confrontabili prima delle imposte.
+
+Le formule seguono le [regole del Portale Offerte v4.4 del 23 dicembre 2026](https://www.ilportaleofferte.it/portaleOfferte/resources/cms/documents/b943924c94e11c905fd24042726275d1.pdf#page=13),
+§§3.1.4–3.1.6 e 3.5, per la stima annua. I valori vengono dal CSV giornaliero
+del mercato libero elettrico. La potenza è in kW e i consumi sono la somma
+dei kWh delle tre fasce.
+
+| Voce | Calcolo |
+|---|---|
+| Trasporto e gestione contatore | `sigma1` annuo, `sigma2 + uc6s_d` per kW e `sigma3 + uc3 + uc6p_d` per kWh |
+| Oneri residente | `asos_dr + arim_dr` per kWh |
+| Oneri non residente | `asos_dnr_f + arim_dnr_f` annui e `asos_dnr_v + arim_dnr_v` per kWh |
+| Accisa | `acc_c_nr` per il non residente, `acc_c_r_h` per il residente oltre 3 kW, `acc_c_r_l` sui kWh imponibili del residente fino a 3 kW |
+| IVA | `iva_c` moltiplicata per vendita imponibile, rete, oneri e accisa, prima di sottrarre gli sconti dopo IVA |
+
+Fino a 3 kW per i residenti, i primi 1.800 kWh annui sono esenti fino a
+2.640 kWh consumati. Oltre quella soglia l’esenzione si riduce di un kWh
+per ogni kWh in più e si azzera a 4.440 kWh. È il criterio annuale del
+Portale. La ripartizione effettiva dei consumi e gli arrotondamenti delle
+singole fatture possono produrre differenze.
+
+Per le offerte onnicomprensive si applicano le [specifiche SII v5.1](https://siiportale.acquirenteunico.it/processi/trasversali/mercato-retail)
+§6 punti 20–21 e §7.1, XSD v5.0, dal 1° aprile 2026.
+`OFFERTA_ONNICOMPRENSIVA=01` comprende già rete e oneri. Con il codice `02`
+il prezzo a consumo, incluso l’eventuale indice, si applica ai kWh in più
+o in meno rispetto a `CONSUMO_CANONE`. L’accisa usa il consumo effettivo.
+Si richiedono una sola quota annua standard in macroarea `01` e un solo
+prezzo monorario standard in `02`. Ulteriori corrispettivi di dispacciamento,
+componenti regolate o strutture incompatibili impediscono il calcolo.
+
+La data identifica la pubblicazione, che può anticipare l’entrata in vigore
+delle tariffe. Per esempio il [CSV del 30 dicembre 2026](https://www.ilportaleofferte.it/portaleOfferte/resources/opendata/csv/parametriML/2026_12/PO_Parametri_Mercato_Libero_E_20261230.csv)
+riporta già parametri diversi da quelli del 29. [ARERA, delibera 533/2026/R/com](https://www.arera.it/fileadmin/allegati/docs/26/533-2026-R-com.pdf)
+aggiorna gli oneri dal 1° gennaio 2027. Per una stima confrontabile si tengono
+costanti i valori pubblicati nell’edizione per dodici mesi. Il mese di
+attivazione regola i prezzi a termine del venditore. La simulazione non
+ricostruisce le fatture storiche mese per mese. Bonus sociale, canone TV,
+volture, depositi, arretrati e conguagli personali restano esclusi.
+
+**Esempio.** Con 514 kWh annui, 3 kW e profilo non residente, un prezzo
+monorario di 0,178 €/kWh con D14, quota annua confermata di 96 € e sconto
+imponibile di 60 € dà **397,85 €** nel primo anno con i parametri del
+25 dicembre 2026. La vendita vale 136,11 €, la rete 101,77 €, gli oneri
+112,13 €, l’accisa 11,67 € e l’IVA 36,17 €. Con i parametri del 30 dicembre
+si ottengono **404,58 €**. I calcoli mantengono i decimali fino al riepilogo.
 
 ### Dispacciamento e componenti regolate
 
@@ -542,6 +621,52 @@ Per provare una coppia di offerte **Altri usi** del 25 dicembre 2026, usa
 nessuno sconto. CHIARA POWER BUS ha D99 di 0,017783 €/kWh e la stima arriva a
 792,303 €. EASY POWER BUS ha D99 di 0,013511 €/kWh e arriva a 783,987 €.
 La differenza prima dell’arrotondamento è 8,316 €.
+
+### Quote fisse da verificare
+
+Se l’unica quota fissa positiva di commercializzazione risulta opzionale,
+ometterla può far sembrare conveniente un’offerta. La simulazione chiede
+quindi una scelta esplicita per ogni quota interessata. Leggi le
+**Descrizioni del venditore** e verifica le condizioni economiche della
+versione selezionata prima di scegliere.
+
+| Scelta | Effetto sul primo anno |
+|---|---|
+| Da verificare | Se il resto è calcolabile, mostra due ipotesi e lascia l’offerta fuori classifica. |
+| Includi | Applica l’importo della quota una volta, anche a consumi zero. |
+| Escludi | Calcola la spesa senza la quota. |
+
+Con più quote in sospeso, la prima ipotesi le esclude tutte e la seconda
+le include tutte. Le scelte già confermate restano uguali. Per esempio,
+con 3.000 kWh a 0,10 €/kWh e una quota da 96 €/anno le due ipotesi valgono
+300 € e 396 € prima di eventuali altre voci. Nessuna delle due determina
+un risparmio fino alla conferma.
+
+- Nel **Comparatore** le scelte valgono per la singola versione. Se è in
+  sospeso il contratto attuale da catalogo, restano visibili le alternative
+  in classifica. Il risparmio si calcola solo dopo la verifica. Entrambe
+  le ipotesi del contratto attuale escludono bonus e costi una tantum.
+- In **Offerte** e **Confronto offerte** la scelta precede il riepilogo
+  definitivo. Nel confronto vale per entrambe le edizioni. Si controllano
+  separatamente le voci confrontabili di ciascuna edizione. Una rinomina
+  univoca mostra entrambi i nomi. Le voci senza corrispondenza o con più
+  abbinamenti possibili restano segnalate tra le esclusioni.
+
+La verifica è una precauzione del simulatore per le edizioni di dicembre
+2026. Si applica alle `ComponenteImpresa` con `TIPOLOGIA=02`, `MACROAREA=01`
+e `UNITA_MISURA=01` (€/anno) quando l’importo applicabile è positivo e manca
+una quota standard positiva (`TIPOLOGIA=01`) della stessa macroarea e unità.
+Si considerano gli scaglioni e i periodi del profilo. Se esiste già una
+quota standard positiva, le opzioni aggiuntive mantengono il comportamento
+ordinario. Nome e descrizione non stabiliscono se la quota sia dovuta.
+
+I codici seguono le [specifiche SII v5.1](https://siiportale.acquirenteunico.it/processi/trasversali/mercato-retail)
+del 23 dicembre 2026, §7.1 pp. 58–59, e gli XSD v5.0 del tracciato in vigore
+dal 1° aprile 2026. Per la commercializzazione le
+[regole del Portale v4.4](https://www.ilportaleofferte.it/portaleOfferte/resources/cms/documents/b943924c94e11c905fd24042726275d1.pdf#page=29)
+del 23 dicembre 2026, §3.5.2, riportano anche l’unità `05` per importi fissi.
+Qui prevale l’unità dichiarata nel tracciato SII. Gli importi `05` in euro
+restano una tantum e non attivano questa verifica.
 
 ### Potenza, sconti e prezzi a scaglioni
 
@@ -589,9 +714,11 @@ Con un costo di attivazione di 20 € e uno sconto di 6 € il totale diventa
 **641 €**. Le condizioni di rinnovo possono cambiare.
 
 - Si considerano i prezzi strutturati degli sconti in ingresso o entro dodici
-  mesi (`VALIDITA` 01 o 02 e `IVA_SCONTO` 01). Sono gestiti importi fissi
+  mesi (`VALIDITA` 01 o 02). Per `IVA_SCONTO` 01 sono gestiti importi fissi
   in euro o €/anno e riduzioni in €/kWh sull’intero consumo o su F1, F2, F3
-  (codici 11, 12, 13). Le righe di sconto hanno segno negativo.
+  (codici 11, 12, 13). Per `IVA_SCONTO` 02 si sottraggono gli sconti fissi
+  in euro o €/anno dopo il calcolo dell’IVA, solo nella bolletta domestica.
+  Le righe di sconto hanno segno negativo.
 - La [regola ufficiale sugli sconti](https://www.ilportaleofferte.it/portaleOfferte/resources/cms/documents/b943924c94e11c905fd24042726275d1.pdf#page=32) include gli sconti incondizionati nel primo anno. Qui puoi attivare anche quelli condizionati per simulare il tuo caso.
 
 | `CONDIZIONE_APPLICAZIONE` | Requisiti nella simulazione |

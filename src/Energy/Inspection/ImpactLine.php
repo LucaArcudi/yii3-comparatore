@@ -14,5 +14,6 @@ final readonly class ImpactLine
         public bool $discount = false,
         public bool $weighted = false,
         public ?string $tariff = null,
+        public ?ImpactAmount $adjustedKwh = null,
     ) {}
 }

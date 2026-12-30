@@ -62,6 +62,7 @@ final class ComparatorInput implements RulesProviderInterface
         }
         $this->cheaper = ($data['cheaper'] ?? '') === '1' && $this->current->contract !== 'none';
         $choices = $data['choices'] ?? [];
+        $this->choices = [];
         if (is_array($choices)) {
             foreach ($choices as $id => $items) {
                 if (!is_int($id) || $id < 1 || !is_array($items)) {
@@ -69,6 +70,7 @@ final class ComparatorInput implements RulesProviderInterface
                 }
                 foreach ($items as $key => $value) {
                     if (is_string($key) && is_string($value) && $value !== '' && strlen($value) <= 12
+                        && (!str_starts_with($key, 'charge-') || in_array($value, ['0', '1'], true))
                         && preg_match('/^(green|custom|capacity|reintegration|customer|(?:discount|charge)-[a-f0-9]{64})$/D', $key)) {
                         $this->choices[$id][$key] = $value;
                     }
@@ -137,6 +139,14 @@ final class ComparatorInput implements RulesProviderInterface
         if ($this->payment === '01') {
             $conditions[] = 'debit';
         }
-        return new ConsumptionProfile($profile->f1, $profile->f2, $profile->f3, $profile->power, $conditions, $profile->startMonth);
+        return new ConsumptionProfile(
+            $profile->f1,
+            $profile->f2,
+            $profile->f3,
+            $profile->power,
+            $conditions,
+            $profile->startMonth,
+            resident: $this->customer === '01' ? $this->residence === '01' : null,
+        );
     }
 }

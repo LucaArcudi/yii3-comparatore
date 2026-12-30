@@ -15,6 +15,8 @@ use SimpleXMLElement;
 /** Condizioni utilizzabili per il calcolo di una singola versione del catalogo. */
 final readonly class OfferSimulation
 {
+    public FixedFees $fixedFees;
+
     /**
      * @param array<string, OfferComponent> $components Voci ammesse, per identità XML.
      * @param array<string, OfferDiscount> $discounts
@@ -30,7 +32,12 @@ final readonly class OfferSimulation
         public array $discounts = [],
         public OfferLimits $limits = new OfferLimits(),
         public OfferCharges $charges = new OfferCharges(),
-    ) {}
+        public bool $domestic = false,
+        public ?TariffRates $domesticRates = null,
+        public ?int $includedKwh = null,
+    ) {
+        $this->fixedFees = FixedFees::fromComponents($components);
+    }
 
     public static function fromVersion(string $xml, ?TariffRates $tariffs = null): self
     {
@@ -43,6 +50,8 @@ final readonly class OfferSimulation
         $descriptions = new OfferDescriptions($offer);
         $code = trim((string) $offer->IdentificativiOfferta?->COD_OFFERTA);
         $type = trim((string) $offer->DettaglioOfferta?->TIPO_OFFERTA);
+        $detail = $offer->DettaglioOfferta;
+        $domestic = trim((string) $detail?->TIPO_CLIENTE) === '01' && count($detail?->TIPO_CLIENTE ?? []) === 1;
         $index = null;
         if ($type === '02') {
             $index = OfferIndex::fromOffer($offer);
@@ -73,7 +82,7 @@ final readonly class OfferSimulation
         foreach ($offer->Sconto ?? [] as $node) {
             $name = trim((string) $node->NOME);
             $key = 'discount:' . $name;
-            $discount = OfferDiscount::fromNode($node);
+            $discount = OfferDiscount::fromNode($node, $domestic);
             if ($discount === null || isset($discounts[$key]) || isset($exclusions[$key])) {
                 unset($discounts[$key]);
                 $exclusions[$key] = ['discount', $name];
@@ -82,12 +91,69 @@ final readonly class OfferSimulation
             $discounts[$key] = $discount;
         }
         $charges = OfferCharges::fromOffer($offer, $tariffs);
-        return new self($descriptions, $code, $type, $index, $components, $exclusions + $charges->exclusions, $discounts, OfferLimits::fromOffer($offer), $charges);
+        $includedKwh = null;
+        if ($detail !== null && (isset($detail->OFFERTA_ONNICOMPRENSIVA) || isset($detail->CONSUMO_CANONE))) {
+            $includedKwh = self::inclusiveConsumption($detail, $components);
+            if (!$domestic || $includedKwh === null || $exclusions !== [] || isset($offer->Dispacciamento)
+                || isset($offer->ComponentiRegolate) || ($tariffs !== null && $tariffs->editionDate < '2026-04-01')) {
+                return new self($descriptions, $code, $type, $index, [], ['inclusive' => ['inclusive', '']]);
+            }
+        }
+        return new self(
+            $descriptions,
+            $code,
+            $type,
+            $index,
+            $components,
+            $exclusions + $charges->exclusions,
+            $discounts,
+            OfferLimits::fromOffer($offer),
+            $charges,
+            $domestic,
+            $domestic ? $tariffs : null,
+            $includedKwh,
+        );
+    }
+
+    /**
+     * SII §6, punti 20–21. Zero indica l'offerta onnicomprensiva senza consumo prepagato.
+     * @param array<string,OfferComponent> $components
+     */
+    private static function inclusiveConsumption(SimpleXMLElement $detail, array $components): ?int
+    {
+        if (count($detail->OFFERTA_ONNICOMPRENSIVA ?? []) !== 1 || count($components) !== 2) {
+            return null;
+        }
+        $expected = ['01' => OfferComponent::ANNUAL, '02' => 'F0'];
+        foreach ($components as $component) {
+            $band = $expected[$component->area] ?? null;
+            if ($band === null || $component->option !== null || array_keys($component->rates) !== [$band]
+                || count($component->rates[$band]) !== 1 || $component->rates[$band][0]->period !== null
+                || $component->rates[$band][0]->hasTier()) {
+                return null;
+            }
+            unset($expected[$component->area]);
+        }
+        $code = trim((string) $detail->OFFERTA_ONNICOMPRENSIVA);
+        $kwh = trim((string) $detail->CONSUMO_CANONE);
+        return match (true) {
+            $code === '01' && !isset($detail->CONSUMO_CANONE) => 0,
+            $code === '02' && count($detail->CONSUMO_CANONE ?? []) === 1 && preg_match('/^\d{1,9}$/D', $kwh) === 1 => (int) $kwh,
+            default => null,
+        };
     }
 
     public function options(): SimulationOptions
     {
-        return SimulationOptions::fromTerms($this->components, $this->discounts, [$this->limits], [$this->charges]);
+        return SimulationOptions::fromTerms(
+            $this->components,
+            $this->discounts,
+            [$this->limits],
+            [$this->charges],
+            $this->fixedFees->options,
+            $this->domestic,
+            $this->includedKwh !== null,
+        );
     }
 
     public function canCalculate(): bool
@@ -104,7 +170,7 @@ final readonly class OfferSimulation
         return false;
     }
 
-    public function calculate(ConsumptionProfile $profile, BigDecimal|BigRational|null $indexPrice = null): OfferEstimate
+    public function calculate(ConsumptionProfile $profile, BigDecimal|BigRational|null $indexPrice = null): OfferEstimate|OfferScenarios
     {
         if (!$this->canCalculate()) {
             throw new LogicException('Nessuna stima disponibile per questa offerta.');
@@ -116,19 +182,44 @@ final readonly class OfferSimulation
             throw new InvalidArgumentException('Valore dell’indice non ammesso per questa offerta.');
         }
 
-        $lines = OfferComponent::costs($this->components, $profile, $indexPrice);
+        $pending = $this->fixedFees->pending($profile);
+        if ($pending !== []) {
+            return new OfferScenarios(
+                $this->estimate($profile->withFixedFees($pending, false), $indexPrice),
+                $this->estimate($profile->withFixedFees($pending, true), $indexPrice),
+            );
+        }
+        return $this->estimate($profile, $indexPrice);
+    }
+
+    private function estimate(ConsumptionProfile $profile, BigDecimal|BigRational|null $indexPrice): OfferEstimate
+    {
+        $lines = OfferComponent::costs($this->components, $profile, $indexPrice, $this->includedKwh);
         if ($lines === []) {
             throw new LogicException('Nessuna voce di costo disponibile.');
         }
         foreach ($this->charges->costs($profile) as $charge) {
             $lines[] = $charge;
         }
+        $afterVat = null;
         foreach ($this->discounts as $discount) {
             $line = $discount->cost($profile);
-            if ($line !== null) {
+            if ($line !== null && $discount->afterVat) {
+                $afterVat = $line->amount->plus($afterVat ?? 0);
+            } elseif ($line !== null) {
                 $lines[] = $line;
             }
         }
-        return new OfferEstimate($lines, $indexPrice);
+        $bill = null;
+        if ($this->domesticRates !== null && $this->exclusions === [] && $this->options()->canEstimateBill($profile)) {
+            $bill = DomesticBill::calculate(
+                $this->domesticRates,
+                $profile,
+                BigDecimal::sum(...array_column($lines, 'amount')),
+                $afterVat,
+                $this->includedKwh !== null,
+            );
+        }
+        return new OfferEstimate($lines, $indexPrice, $bill);
     }
 }

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Energy\Inspection;
 
 use App\Energy\Offer\ConsumptionProfile;
+use App\Energy\Offer\DomesticBill;
+use App\Energy\Offer\FixedFees;
 use App\Energy\Offer\OfferCharges;
 use App\Energy\Offer\OfferComponent;
 use App\Energy\Offer\OfferDescriptions;
@@ -27,6 +29,7 @@ final readonly class ImpactSimulation
      * @param list<array{?OfferDiscount, ?OfferDiscount}> $discounts
      * @param list<OfferLimits> $limits
      * @param list<array{string, string}> $exclusions Motivo e nome della voce esclusa.
+     * @param list<FixedFees> $fixedFees Una verifica per edizione.
      */
     private function __construct(
         public array $descriptions,
@@ -37,6 +40,11 @@ final readonly class ImpactSimulation
         private array $limits = [],
         private OfferCharges $previousCharges = new OfferCharges(),
         private OfferCharges $currentCharges = new OfferCharges(),
+        private array $fixedFees = [],
+        private bool $domestic = false,
+        private ?TariffRates $domesticRates = null,
+        private ?int $previousIncludedKwh = null,
+        private ?int $currentIncludedKwh = null,
     ) {}
 
     public static function fromVersions(string $before, string $after, ?TariffRates $tariffs = null): self
@@ -52,6 +60,9 @@ final readonly class ImpactSimulation
         }
 
         $exclusions = $old->exclusions + $new->exclusions;
+        if (isset($exclusions['inclusive']) || ($old->includedKwh === null) !== ($new->includedKwh === null)) {
+            return new self($descriptions, [], [['inclusive', '']]);
+        }
         $unsupported = $exclusions['variable'] ?? $exclusions['index_invalid'] ?? null;
         if ($unsupported !== null) {
             return new self($descriptions, [], [$unsupported]);
@@ -108,6 +119,12 @@ final readonly class ImpactSimulation
             [$old->limits, $new->limits],
             $old->charges,
             $new->charges,
+            // Una quota esclusa dal confronto non deve richiedere una scelta o un mese di attivazione.
+            [FixedFees::fromComponents(array_column($pairs, 0)), FixedFees::fromComponents(array_column($pairs, 1))],
+            $old->domestic && $new->domestic && $hasEnergy,
+            $old->domesticRates,
+            $old->includedKwh,
+            $new->includedKwh,
         );
     }
 
@@ -130,7 +147,7 @@ final readonly class ImpactSimulation
         foreach ($left as $group => $keys) {
             if (count($keys) === 1 && count($right[$group] ?? []) === 1) {
                 $newKey = $right[$group][0];
-                $next[$keys[0]] = $next[$newKey];
+                $next[$keys[0]] = $next[$newKey]->withPreviousOption($old->components[$keys[0]]);
                 unset($next[$newKey]);
             }
         }
@@ -152,7 +169,19 @@ final readonly class ImpactSimulation
                 $discounts[] = $after;
             }
         }
-        return SimulationOptions::fromTerms($components, $discounts, $this->limits, [$this->previousCharges, $this->currentCharges]);
+        $feesToCheck = [];
+        foreach ($this->fixedFees as $fees) {
+            $feesToCheck += $fees->options;
+        }
+        return SimulationOptions::fromTerms(
+            $components,
+            $discounts,
+            $this->limits,
+            [$this->previousCharges, $this->currentCharges],
+            $feesToCheck,
+            $this->domestic,
+            $this->previousIncludedKwh !== null,
+        );
     }
 
     public function canCalculate(): bool
@@ -160,7 +189,7 @@ final readonly class ImpactSimulation
         return $this->pairs !== [];
     }
 
-    public function calculate(ConsumptionProfile $profile, BigDecimal|BigRational|null $indexPrice = null): ImpactResult
+    public function calculate(ConsumptionProfile $profile, BigDecimal|BigRational|null $indexPrice = null): ImpactResult|ImpactScenarios
     {
         if (!$this->canCalculate()) {
             throw new LogicException('Nessuna componente confrontabile.');
@@ -169,9 +198,25 @@ final readonly class ImpactSimulation
             throw new InvalidArgumentException('Valore dell’indice non ammesso per questa simulazione.');
         }
 
+        // Una quota standard in un'edizione non risolve l'ambiguità dell'altra.
+        $pending = [];
+        foreach ($this->fixedFees as $fees) {
+            array_push($pending, ...$fees->pending($profile));
+        }
+        if ($pending !== []) {
+            return new ImpactScenarios(
+                $this->impact($profile->withFixedFees($pending, false), $indexPrice),
+                $this->impact($profile->withFixedFees($pending, true), $indexPrice),
+            );
+        }
+        return $this->impact($profile, $indexPrice);
+    }
+
+    private function impact(ConsumptionProfile $profile, BigDecimal|BigRational|null $indexPrice): ImpactResult
+    {
         $lines = [];
-        $before = OfferComponent::costs(array_column($this->pairs, 0), $profile, $indexPrice);
-        $after = OfferComponent::costs(array_column($this->pairs, 1), $profile, $indexPrice);
+        $before = OfferComponent::costs(array_column($this->pairs, 0), $profile, $indexPrice, $this->previousIncludedKwh);
+        $after = OfferComponent::costs(array_column($this->pairs, 1), $profile, $indexPrice, $this->currentIncludedKwh);
         foreach ($before as $position => $line) {
             $next = $after[$position];
             $amount = new ImpactAmount($line->amount, $next->amount);
@@ -179,20 +224,39 @@ final readonly class ImpactSimulation
             if ($name !== null && $next->component !== null && $name !== $next->component) {
                 $name .= ' → ' . $next->component;
             }
-            $lines[] = new ImpactLine($name, $line->band, $amount, weighted: $line->weighted || $next->weighted);
+            $quantity = $line->adjustedKwh !== null && $next->adjustedKwh !== null
+                ? new ImpactAmount($line->adjustedKwh, $next->adjustedKwh) : null;
+            $lines[] = new ImpactLine($name, $line->band, $amount, weighted: $line->weighted || $next->weighted, adjustedKwh: $quantity);
         }
 
         array_push($lines, ...$this->tariffLines($profile));
+        $previousCredit = $currentCredit = null;
         foreach ($this->discounts as [$previous, $current]) {
             $first = $previous?->cost($profile);
             $last = $current?->cost($profile);
+            if ($first !== null && $previous?->afterVat) {
+                $previousCredit = $first->amount->plus($previousCredit ?? 0);
+                $first = null;
+            }
+            if ($last !== null && $current?->afterVat) {
+                $currentCredit = $last->amount->plus($currentCredit ?? 0);
+                $last = null;
+            }
             $discount = $first ?? $last;
             if ($discount !== null) {
                 $amount = new ImpactAmount($first?->amount ?? BigDecimal::zero(), $last?->amount ?? BigDecimal::zero());
                 $lines[] = new ImpactLine($discount->component, $discount->band, $amount, discount: true, weighted: $first?->weighted || $last?->weighted);
             }
         }
-        return new ImpactResult($lines, $indexPrice);
+        $previousBill = $currentBill = null;
+        if ($this->domesticRates !== null && $this->exclusions === [] && ($this->index === null || $indexPrice !== null)
+            && $this->options()->canEstimateBill($profile)) {
+            $sales = ImpactAmount::sum(array_column($lines, 'amount'));
+            $inclusive = $this->previousIncludedKwh !== null;
+            $previousBill = DomesticBill::calculate($this->domesticRates, $profile, $sales->before, $previousCredit, $inclusive);
+            $currentBill = DomesticBill::calculate($this->domesticRates, $profile, $sales->after, $currentCredit, $inclusive);
+        }
+        return new ImpactResult($lines, $indexPrice, $previousBill, $currentBill);
     }
 
     /** @return list<ImpactLine> */

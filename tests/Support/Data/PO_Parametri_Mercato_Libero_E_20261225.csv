@@ -16,4 +16,20 @@ rst,0.000572,campione
 rstg,0.000000,campione
 terna,0.000717,campione
 uniess,0.003322,campione
-iva_c,0.10,"voce fuori perimetro, da ignorare"
+acc_c_nr,0.022700,campione
+acc_c_r_h,0.022700,campione
+acc_c_r_l,0.022700,campione
+arim_dnr_f,0.000000,campione
+arim_dnr_v,0.001638,campione
+arim_dr,0.001638,campione
+asos_dnr_f,95.091600,campione
+asos_dnr_v,0.031515,campione
+asos_dr,0.031515,campione
+iva_c,0.100000,IVA domestica
+sigma1,23.040000,campione
+sigma2,23.520000,campione
+sigma3,0.011900,campione
+uc3,0.002760,campione
+uc6p_d,0.000070,campione
+uc6s_d,0.198800,campione
+iva_a,0.22,"voce fuori perimetro, da ignorare"
