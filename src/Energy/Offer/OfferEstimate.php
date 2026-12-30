@@ -18,7 +18,7 @@ final readonly class OfferEstimate
     public ?BigDecimal $discounts;
 
     /** @param non-empty-list<OfferCostLine> $lines */
-    public function __construct(public array $lines, public BigDecimal|BigRational|null $indexPrice)
+    public function __construct(public array $lines, public BigDecimal|BigRational|null $indexPrice, public ?DomesticBill $bill = null)
     {
         $energy = $charges = $power = $once = $discounts = [];
         foreach ($lines as $line) {
@@ -30,7 +30,7 @@ final readonly class OfferEstimate
                 default => $energy[] = $line->amount,
             };
         }
-        $this->total = BigDecimal::sum(...array_column($lines, 'amount'));
+        $this->total = $bill?->total ?? BigDecimal::sum(...array_column($lines, 'amount'));
         $this->energy = $energy === [] ? null : BigDecimal::sum(...$energy);
         $this->annualCharges = $charges === [] ? null : BigDecimal::sum(...$charges);
         $this->powerCharges = $power === [] ? null : BigDecimal::sum(...$power);
@@ -40,7 +40,17 @@ final readonly class OfferEstimate
 
     public function beforeDiscountsAndOneOffs(): BigDecimal
     {
-        return $this->total->minus($this->discounts ?? 0)->minus($this->oneOffCharges ?? 0);
+        return $this->recurringBill()?->total ?? $this->recurringSales();
+    }
+
+    public function recurringBill(): ?DomesticBill
+    {
+        return $this->bill?->recurring($this->recurringSales());
+    }
+
+    private function recurringSales(): BigDecimal
+    {
+        return ($this->bill?->sales ?? $this->total)->minus($this->discounts ?? 0)->minus($this->oneOffCharges ?? 0);
     }
 
     public function monthlyAverage(): BigDecimal

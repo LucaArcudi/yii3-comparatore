@@ -53,17 +53,45 @@ final class ImpactPresenter
             return $differences;
         }
 
-        return [
+        $values = [
             $from => SimulationPresenter::money($total->before),
             $to => SimulationPresenter::money($total->after),
             ...$differences,
             Translate::t('Variazione sulle voci incluse') => self::percent($total),
         ];
+        if ($impact->previousBill !== null && $impact->currentBill !== null) {
+            $before = SimulationPresenter::billSummary($impact->previousBill);
+            $after = SimulationPresenter::billSummary($impact->currentBill);
+            foreach ($before + $after as $label => $_) {
+                $values[$label] = ($before[$label] ?? '–') . ' → ' . ($after[$label] ?? '–');
+            }
+        }
+        return $values;
     }
 
     public static function percent(ImpactAmount $amount): string
     {
         $percentage = $amount->percentage();
         return $percentage === null ? '–' : SimulationPresenter::number($percentage, true, 2) . '%';
+    }
+
+    public static function quantity(ImpactAmount $kwh): string
+    {
+        $before = SimulationPresenter::consumption($kwh->before);
+        return $kwh->difference()->isZero() ? $before : $before . ' → ' . SimulationPresenter::consumption($kwh->after);
+    }
+
+    /** @return array<string,string> */
+    public static function scenarios(ImpactScenarios $scenarios, bool $differenceOnly): array
+    {
+        $values = [];
+        foreach ([
+            Translate::t('Senza le quote da verificare') => $scenarios->without->total,
+            Translate::t('Con le quote da verificare') => $scenarios->with->total,
+        ] as $label => $total) {
+            $costs = $differenceOnly ? '' : SimulationPresenter::money($total->before) . ' → ' . SimulationPresenter::money($total->after) . ' · ';
+            $values[$label] = $costs . Translate::t('Differenza annua') . ' ' . SimulationPresenter::money($total->difference(), signed: true);
+        }
+        return $values;
     }
 }

@@ -192,7 +192,7 @@ $fields .= $column(MultiSelectInput::render(
 
 require __DIR__ . '/contract.php';
 
-$body = Html::div(Translate::t('Usa i consumi annui della bolletta. Il confronto include le voci del venditore e i corrispettivi applicabili. Sono esclusi rete, oneri di sistema, accise e IVA.'), ['class' => 'mb-3']);
+$body = Html::div(Translate::t('Usa i consumi annui della bolletta. Per le utenze domestiche la stima include rete, oneri di sistema, accisa e IVA. Per gli altri usi confrontiamo le sole voci di vendita.'), ['class' => 'mb-3']);
 $controls = $csrf->hiddenInput() . Html::hiddenInput('edition', $edition) . Html::hiddenInput('section', $input->section)
     . Html::div($fields, ['class' => 'row gx-3'])->encode(false)
     . $contractFields

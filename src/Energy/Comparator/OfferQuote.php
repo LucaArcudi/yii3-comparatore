@@ -7,6 +7,7 @@ namespace App\Energy\Comparator;
 use App\Energy\Offer\ConsumptionProfile;
 use App\Energy\Offer\OfferDescriptions;
 use App\Energy\Offer\OfferEstimate;
+use App\Energy\Offer\OfferScenarios;
 use App\Energy\Offer\OfferSimulation;
 use App\Energy\Offer\SimulationOptions;
 use App\Energy\Offer\SimulationPresenter;
@@ -24,6 +25,7 @@ final readonly class OfferQuote
         public SimulationOptions $options,
         public array $reasons,
         public bool $unsupported,
+        public ?OfferScenarios $scenarios = null,
     ) {}
 
     /** @param array<string,string> $choices */
@@ -37,6 +39,9 @@ final readonly class OfferQuote
         $options = $terms->options();
         $reasons = SimulationPresenter::exclusions($terms);
         $unsupported = !$terms->canCalculate();
+        if ($terms->domestic && ($terms->domesticRates?->missingDomestic() !== [] || $profile->power === null || $profile->resident === null)) {
+            $reasons[] = Translate::t('Dati insufficienti per la bolletta domestica. Offerta esclusa dalla classifica.');
+        }
         if ($terms->index !== null && !$terms->index->allowsPunHistory()) {
             $unsupported = true;
             $reasons[] = Translate::t('Questo indice non può usare il PUN comune.');
@@ -73,9 +78,6 @@ final readonly class OfferQuote
             $tariffs[$field] = $selected;
         }
 
-        if ($reasons !== []) {
-            return new self(null, $terms->descriptions, $options, $reasons, $unsupported);
-        }
         $selectedProfile = new ConsumptionProfile(
             $profile->f1,
             $profile->f2,
@@ -84,8 +86,25 @@ final readonly class OfferQuote
             $conditions,
             $profile->startMonth,
             $tariffs,
+            array_intersect_key($choices, $options->fixedFees),
+            $profile->resident,
         );
+        if ($reasons !== []) {
+            // Presenta tutte le scelte mancanti, anche quando il PUN o il prezzo a consumo impediscono le anteprime.
+            if (!$unsupported && $terms->fixedFees->pending($selectedProfile) !== []) {
+                $reasons[] = self::feeWarning();
+            }
+            return new self(null, $terms->descriptions, $options, $reasons, $unsupported);
+        }
         $estimate = $terms->calculate($selectedProfile, $terms->index === null ? null : $pun);
+        if ($estimate instanceof OfferScenarios) {
+            return new self(null, $terms->descriptions, $options, [self::feeWarning()], false, $estimate);
+        }
         return new self($estimate, $terms->descriptions, $options, [], false);
+    }
+
+    private static function feeWarning(): string
+    {
+        return Translate::t('Quota fissa di commercializzazione da verificare. Controlla se il venditore la applica.');
     }
 }

@@ -39,13 +39,17 @@ final class TariffCsvReader
         $values = $supplements = [];
         foreach ($this->rows($content, ['nome_parametro', 'valore', 'descrizione']) as $row) {
             $code = strtolower($row['nome_parametro']);
-            if (!in_array($code, self::REQUIRED, true) && !in_array($code, self::OTHER, true)) {
+            if (!in_array($code, self::REQUIRED, true) && !in_array($code, self::OTHER, true)
+                && !in_array($code, TariffRates::DOMESTIC, true)) {
                 continue;
             }
             if (isset($values[$code])) {
                 throw new DomainException("Parametro $code ripetuto.");
             }
             $values[$code] = $this->amount($row['valore'], $code);
+            if ($code === 'iva_c' && ($values[$code]->isNegative() || $values[$code]->isGreaterThan(1))) {
+                throw new DomainException('Aliquota IVA domestica fuori intervallo.');
+            }
         }
         $required = self::REQUIRED;
         if ($date >= '2026-04-01' && $date < '2027-03-01') {

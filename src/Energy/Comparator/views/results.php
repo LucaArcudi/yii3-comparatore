@@ -50,18 +50,30 @@ if ($result->current !== null) {
     $summary .= SimulationPresenter::descriptions($result->current->descriptions);
     $summary .= $presenter->choices($id, $result->current, current: true);
 }
-if ($reference !== null) {
+if ($result->missingDomesticRates) {
+    $summary .= Html::div(Translate::t('Parametri domestici incompleti per questa edizione. Classifica e risparmi sospesi fino al prossimo aggiornamento.'), ['class' => 'alert alert-warning']);
+} elseif ($reference !== null) {
     $summary .= Html::div(Translate::t('Contratto attuale · {annual} all’anno · {monthly} al mese', [
         'annual' => SimulationPresenter::money($reference),
         'monthly' => SimulationPresenter::money($reference->dividedBy(12, 2, RoundingMode::HalfUp)),
     ]), ['class' => 'fs-5 fw-semibold']);
+    if ($result->referenceBill !== null) {
+        $items = '';
+        foreach (SimulationPresenter::billSummary($result->referenceBill) as $label => $value) {
+            $items .= Html::div($label . ' · ' . $value);
+        }
+        $summary .= Html::tag('details', Html::tag('summary', Translate::t('Voci incluse')) . $items, ['class' => 'small mb-2'])->encode(false);
+    }
     $summary .= Html::div(Translate::t('{cheaper} offerte più convenienti su {ranked} in classifica.', [
         'cheaper' => $result->cheaper, 'ranked' => count($result->ranked),
     ]), ['class' => 'mb-2']);
 } elseif ($input->current->contract !== 'none') {
     $summary .= Html::div(Translate::t('Risparmio non disponibile. Completa le scelte del contratto attuale oppure inserisci i prezzi manualmente.'), ['class' => 'alert alert-warning']);
 }
-$summary .= Html::div(Translate::t('Stima del primo anno, al netto di rete, oneri di sistema, accise e IVA. Il PUN ipotizzato e i parametri del catalogo restano costanti. Verifica i requisiti del venditore prima di sottoscrivere.'), ['class' => 'small text-muted']);
+$summary .= Html::div(SimulationPresenter::scope($input->customer === '01' && !$result->missingDomesticRates)
+    . ' ' . Translate::t('Il PUN ipotizzato e i parametri pubblicati il {date} restano costanti per 12 mesi. Verifica i requisiti del venditore.', [
+        'date' => CatalogPresenter::date($edition),
+    ]), ['class' => 'small text-muted']);
 if ($result->excluded !== []) {
     $reasons = '';
     foreach ($result->excluded as $label => $count) {

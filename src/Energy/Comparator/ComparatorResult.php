@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Energy\Comparator;
 
+use App\Energy\Offer\DomesticBill;
 use Brick\Math\BigDecimal;
 
 final class ComparatorResult
@@ -21,6 +22,8 @@ final class ComparatorResult
     public function __construct(
         public readonly ?BigDecimal $reference,
         public readonly ?OfferQuote $current,
+        public readonly ?DomesticBill $referenceBill = null,
+        public readonly bool $missingDomesticRates = false,
     ) {}
 
     public function add(ComparedOffer $offer): void

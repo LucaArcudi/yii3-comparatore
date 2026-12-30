@@ -42,14 +42,50 @@ final class SimulationPresenter
         return $body;
     }
 
-    public static function badge(bool $canCalculate, bool $partial, bool $differenceOnly = false): string
+    public static function badge(bool $canCalculate, bool $partial, bool $differenceOnly = false, bool $pending = false): string
     {
         return match (true) {
             !$canCalculate => Badge::render(Translate::t('Non calcolabile'), 'secondary'),
+            $pending => Badge::render(Translate::t('Da verificare'), 'warning'),
             $partial => Badge::render(Translate::t('Parzialmente calcolabile'), 'warning'),
             $differenceOnly => Badge::render(Translate::t('Differenza calcolabile'), 'info'),
             default => Badge::render(Translate::t('Calcolabile'), 'success'),
         };
+    }
+
+    /** @return array<int,string> */
+    public static function fixedFeeChoices(): array
+    {
+        return [1 => Translate::t('Includi'), 0 => Translate::t('Escludi')];
+    }
+
+    /** @param non-empty-list<OfferComponent> $fees */
+    public static function fixedFeeLabel(array $fees, ?ConsumptionProfile $profile): string
+    {
+        $prices = [];
+        foreach ($fees as $fee) {
+            $rates = $fee->rates[OfferComponent::ANNUAL];
+            if ($profile === null && count($rates) > 1) {
+                $prices[] = Translate::t('Importo in base al profilo');
+                continue;
+            }
+            $amount = $profile === null ? $rates[0]->price : OfferRate::effective($rates, $profile, false);
+            $prices[] = self::number($amount->toScale(12, RoundingMode::HalfUp)->strippedOfTrailingZeros(), minimum: 2)
+                . ' ' . Translate::t('€/anno');
+        }
+        $names = array_unique(array_column($fees, 'name'));
+        return implode(' → ', $names) . ' · ' . implode(' → ', $prices);
+    }
+
+    /** @return array<string,string> */
+    public static function scenarios(OfferScenarios $scenarios, bool $current = false): array
+    {
+        $without = $scenarios->without;
+        $with = $scenarios->with;
+        return [
+            Translate::t('Senza le quote da verificare') => self::money($current ? $without->beforeDiscountsAndOneOffs() : $without->total),
+            Translate::t('Con le quote da verificare') => self::money($current ? $with->beforeDiscountsAndOneOffs() : $with->total),
+        ];
     }
 
     /** @return list<string> */
@@ -82,6 +118,7 @@ final class SimulationPresenter
             'tier' => Translate::t('Gli scaglioni di consumo sono incompleti o sovrapposti.'),
             'period' => Translate::t('Periodi di prezzo ambigui o prezzo di riserva mancante.'),
             'discount' => Translate::t('Sconto escluso. Verifica condizioni, durata e base di calcolo nella scheda del venditore.'),
+            'inclusive' => Translate::t('Offerta onnicomprensiva con struttura incompleta o incompatibile. Verifica canone, consumo incluso e corrispettivi.'),
             'regulated' => Translate::t('Parametro non disponibile per questa edizione.'),
             'tariff_invalid' => Translate::t('Codice, importo o tipologia cliente non validi o ripetuti.'),
             'tariff_conflict' => Translate::t('Corrispettivi di dispacciamento sovrapposti.'),
@@ -101,8 +138,14 @@ final class SimulationPresenter
             Translate::t('Spesa annua stimata') => self::money($estimate->total),
             Translate::t('Spesa media mensile') => self::money($estimate->monthlyAverage()),
         ];
-        if ($estimate->oneOffCharges !== null || $estimate->discounts !== null) {
+        if ($estimate->bill !== null) {
+            $values += self::billSummary($estimate->bill);
+        }
+        if ($estimate->oneOffCharges !== null || $estimate->discounts !== null || $estimate->bill?->afterVat !== null) {
             $values[Translate::t('Prima di sconti e costi una tantum')] = self::money($estimate->beforeDiscountsAndOneOffs());
+        }
+        if ($estimate->bill !== null) {
+            return $values;
         }
         $details = [
             Translate::t('Voci a consumo annue') => $estimate->energy,
@@ -121,6 +164,43 @@ final class SimulationPresenter
         return $values;
     }
 
+    /** @return array<string,string> */
+    public static function billSummary(DomesticBill $bill): array
+    {
+        $values = [];
+        if ($bill->network !== null && $bill->system !== null) {
+            $values[Translate::t('Vendita e dispacciamento')] = self::money($bill->sales);
+            $values[Translate::t('Trasporto e gestione contatore')] = self::money($bill->network);
+            $values[Translate::t('Oneri di sistema')] = self::money($bill->system);
+        } else {
+            $values[Translate::t('Vendita, rete e oneri inclusi')] = self::money($bill->sales);
+        }
+        $values[Translate::t('Accisa')] = self::money($bill->excise);
+        $values[Translate::t('IVA')] = self::money($bill->vat);
+        if ($bill->afterVat !== null) {
+            $values[Translate::t('Sconti dopo IVA')] = self::money($bill->afterVat);
+        }
+        return $values;
+    }
+
+    public static function scope(bool $bill): string
+    {
+        return $bill
+            ? Translate::t('Stima domestica comprensiva di rete, oneri di sistema, accisa e IVA. Esclusi bonus sociale, canone TV, volture, conguagli e perdite aggiuntive.')
+                . ' ' . Translate::t('Il Portale può pubblicare le tariffe prima della loro decorrenza.')
+            : Translate::t('Stima parziale delle voci disponibili. Rete, oneri di sistema, imposte e sconti dopo IVA non sono calcolati separatamente.');
+    }
+
+    public static function billWarning(SimulationOptions $options, ConsumptionProfile $profile): string
+    {
+        if ($profile->power === null || $profile->resident === null) {
+            return Translate::t('Indica residenza e potenza impegnata per includere rete, oneri di sistema e imposte.');
+        }
+        return $options->canEstimateBill($profile)
+            ? Translate::t('Parametri domestici incompleti per questa edizione. Il totale della bolletta non è disponibile.')
+            : Translate::t('Verifica le voci a consumo prima di stimare la bolletta domestica.');
+    }
+
     public static function heading(SimulationInput $input, ConsumptionProfile $profile, BigDecimal|BigRational|null $price, bool $differenceOnly = false): string
     {
         $heading = $differenceOnly ? Translate::t('Impatto a parità di indice') : Translate::t('Stima annua');
@@ -134,6 +214,9 @@ final class SimulationPresenter
         $heading .= ' · ' . self::consumption($profile->kwh());
         if ($profile->power !== null) {
             $heading .= ' · ' . self::power($profile->power);
+        }
+        if ($profile->resident !== null) {
+            $heading .= ' · ' . ($profile->resident ? Translate::t('Residente') : Translate::t('Non residente'));
         }
         if ($profile->startMonth !== null) {
             $heading .= ' · ' . Translate::t('Attivazione') . ' ' . MarketPricePresenter::month($profile->startMonth);
@@ -198,6 +281,9 @@ final class SimulationPresenter
         $warnings = [];
         foreach ($input->options->limits as $i => $limits) {
             $prefix = isset($editions[$i]) ? $editions[$i] . ' · ' : '';
+            if ($profile->resident !== null && !$limits->allowsResidence($profile->resident)) {
+                $warnings[] = $prefix . Translate::t('La residenza indicata non rientra tra quelle ammesse dall’offerta.');
+            }
             foreach ($limits->violations($profile) as $type => $value) {
                 $warnings[] = $prefix . match ($type) {
                     'power_min' => Translate::t('Potenza sotto il minimo di {value}.', ['value' => self::power($value)]),

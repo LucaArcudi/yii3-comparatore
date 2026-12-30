@@ -29,7 +29,7 @@ final readonly class TariffReader
         return new TariffRates($date, $values, $supplements);
     }
 
-    /** @return list<string> Ultima edizione, date mancanti ed edizioni in attesa di PD o PPE. */
+    /** @return list<string> Ultima edizione e date prive di PD, PPE o parametri domestici. */
     public function pending(): array
     {
         /** @var list<string> $catalogs */
@@ -38,8 +38,10 @@ final readonly class TariffReader
         if ($catalogs === []) {
             return [];
         }
+        $expected = ['pd', 'ppe', ...TariffRates::DOMESTIC];
         $imported = (new Query($this->db))->from('{{%energy_tariff}}')->select(['edition_date'])
-            ->where(['parameter_code' => ['pd', 'ppe']])->groupBy(['edition_date'])->having('COUNT(*) = 2')->column();
+            ->where(['parameter_code' => $expected])->groupBy(['edition_date'])
+            ->having('COUNT(*) = ' . count($expected))->column();
 
         $latest = array_shift($catalogs);
         return [$latest, ...array_diff($catalogs, $imported)];

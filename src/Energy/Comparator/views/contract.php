@@ -95,7 +95,7 @@ foreach ([
 }
 $contractInputs .= Html::tag(
     'fieldset',
-    Translate::t('Se il prezzo comprende già il dispacciamento, lascia zero. In altre voci includi quota potenza e costi annui mancanti, sottraendo gli sconti attivi. Per il PUN indica soltanto lo spread.'),
+    Translate::t('Inserisci solo prezzi di vendita al netto di rete, oneri, accisa e IVA. Se il prezzo comprende il dispacciamento, lascia zero. In altre voci includi quota potenza e costi annui mancanti, sottraendo gli sconti imponibili attivi. Per il PUN indica soltanto lo spread.'),
     ['class' => 'col-12 small text-muted', 'data-contract-fields' => $manual],
 );
 $contractFields = (string) Html::div($contractInputs, ['class' => 'row gx-3 align-items-end border-top pt-3', 'id' => 'contract-fields'])->encode(false);

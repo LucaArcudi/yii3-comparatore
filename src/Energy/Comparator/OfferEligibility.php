@@ -30,8 +30,8 @@ final class OfferEligibility
         if (trim((string) $detail?->OFFERTA_SINGOLA) !== 'SI') {
             return Translate::t('Fornitura singola non confermata');
         }
-        $residence = trim((string) $detail?->DOMESTICO_RESIDENTE);
-        if ($this->input->customer === '01' && !in_array($residence, ['', '03', $this->input->residence], true)) {
+        $limits = OfferLimits::fromOffer($offer);
+        if ($this->profile->resident !== null && !$limits->allowsResidence($this->profile->resident)) {
             return Translate::t('Residenza');
         }
         $operations = [];
@@ -44,7 +44,7 @@ final class OfferEligibility
         if (!$this->inArea($offer)) {
             return Translate::t('Zona di fornitura');
         }
-        if (OfferLimits::fromOffer($offer)->violations($this->profile) !== []) {
+        if ($limits->violations($this->profile) !== []) {
             return Translate::t('Limiti di potenza o consumo');
         }
 

@@ -90,6 +90,23 @@ final class ComparatorPresenter
         $prefix = 'choices[' . $version . ']';
         $fields = '';
         $options = $quote->options;
+        $preview = '';
+        if ($quote->scenarios !== null) {
+            foreach (SimulationPresenter::scenarios($quote->scenarios, $current) as $label => $cost) {
+                $preview .= Html::div($label . ' · ' . $cost . ' / ' . Translate::t('anno'), ['class' => 'small fw-semibold']);
+            }
+        }
+        foreach ($options->fixedFees as $key => $fees) {
+            $fields .= Html::tag(
+                'label',
+                Html::encode(SimulationPresenter::fixedFeeLabel($fees, $this->input->profile()))
+                . Html::select($prefix . '[' . $key . ']')->addAttributes([
+                    'form' => 'energy-comparator', 'class' => 'form-select form-select-sm',
+                ])->prompt(Translate::t('Da verificare'))
+                    ->optionsData(SimulationPresenter::fixedFeeChoices())->value($selected[$key] ?? ''),
+                ['class' => 'd-block mb-2 text-break'],
+            )->encode(false);
+        }
         foreach ($options->tariffChoices as $field => $allowed) {
             $label = match ($field) {
                 'custom' => Translate::t('Dispacciamento del venditore (99)'),
@@ -131,7 +148,7 @@ final class ComparatorPresenter
         if ($selected !== []) {
             $label .= ' (' . count($selected) . ')';
         }
-        return $this->details($label, $fields);
+        return $preview . $this->details($label, $fields);
     }
 
     /** Le scelte delle altre pagine viaggiano solo nel POST, come i dati del profilo. */

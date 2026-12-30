@@ -12,6 +12,7 @@ final readonly class ConsumptionProfile
     /**
      * @param list<string> $conditions
      * @param array<string,string> $tariffChoices
+     * @param array<string,string> $fixedFees Scelte esplicite per quota, 1 inclusa e 0 esclusa.
      */
     public function __construct(
         public BigDecimal $f1,
@@ -21,6 +22,8 @@ final readonly class ConsumptionProfile
         public array $conditions = [],
         public ?string $startMonth = null,
         public array $tariffChoices = [],
+        public array $fixedFees = [],
+        public ?bool $resident = null,
     ) {
         if ($f1->isNegative() || $f2->isNegative() || $f3->isNegative()) {
             throw new InvalidArgumentException('I consumi devono essere non negativi.');
@@ -28,6 +31,31 @@ final readonly class ConsumptionProfile
         if ($power !== null && !$power->isPositive()) {
             throw new InvalidArgumentException('La potenza impegnata deve essere positiva.');
         }
+    }
+
+    public function fixedFeeChoice(string $key): ?bool
+    {
+        return match ($this->fixedFees[$key] ?? null) {
+            '1' => true,
+            '0' => false,
+            default => null,
+        };
+    }
+
+    /** @param list<string> $pending */
+    public function withFixedFees(array $pending, bool $include): self
+    {
+        return new self(
+            $this->f1,
+            $this->f2,
+            $this->f3,
+            $this->power,
+            $this->conditions,
+            $this->startMonth,
+            $this->tariffChoices,
+            array_fill_keys($pending, $include ? '1' : '0') + $this->fixedFees,
+            $this->resident,
+        );
     }
 
     public function kwh(string $band = 'F0'): BigDecimal

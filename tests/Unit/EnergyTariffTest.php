@@ -29,7 +29,10 @@ final class EnergyTariffTest extends Unit
         self::assertTrue($rates->capacity()->isEqualTo('0.005899'));
         self::assertTrue($rates->dispatch()->isEqualTo('0.010877'));
         self::assertSame(['pd' => 'sen', 'ppe' => 'sen'], $rates->supplements);
-        self::assertArrayNotHasKey('iva_c', $rates->values);
+        self::assertTrue($rates->values['iva_c']->isEqualTo('0.10'));
+        self::assertTrue($rates->values['arim_dnr_f']->isZero());
+        self::assertSame([], $rates->missingDomestic());
+        self::assertArrayNotHasKey('iva_a', $rates->values);
         $csv = str_replace('0.010167', '0.010168', $this->csv());
         $rates = (new TariffCsvReader())->read(self::FILE, $csv);
         self::assertTrue($rates->capacity()->multipliedBy(3)->isEqualTo('0.017698'));
@@ -290,7 +293,10 @@ final class EnergyTariffTest extends Unit
     public function testIncompleteMalformedOrDuplicateParametersFail(): void
     {
         $csv = $this->csv();
-        foreach (['', str_replace('cpty_mrkt_2', 'x', $csv), str_replace('0.003765', 'x', $csv), $csv . "\nmsd,0.1,duplicate"] as $invalid) {
+        foreach ([
+            '', str_replace('cpty_mrkt_2', 'x', $csv), str_replace('0.003765', 'x', $csv), $csv . "\nmsd,0.1,duplicate",
+            $csv . "\nuc3,0,duplicate", str_replace('iva_c,0.100000', 'iva_c,10', $csv),
+        ] as $invalid) {
             try {
                 (new TariffCsvReader())->read(self::FILE, $invalid);
                 self::fail('CSV non valido accettato');

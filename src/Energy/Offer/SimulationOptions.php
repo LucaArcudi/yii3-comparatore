@@ -17,6 +17,7 @@ final readonly class SimulationOptions
      * @param list<string> $powerChoices
      * @param array<string,list<string>> $tariffChoices
      * @param list<string> $tariffSupplements
+     * @param array<string,non-empty-list<OfferComponent>> $fixedFees Quote da verificare, in ordine di edizione.
      */
     public function __construct(
         public bool $powerCharge = false,
@@ -34,6 +35,9 @@ final readonly class SimulationOptions
         public ?string $tariffDate = null,
         public array $tariffSupplements = [],
         public array $optionalEnergyPrices = [],
+        public array $fixedFees = [],
+        public bool $domestic = false,
+        public bool $inclusive = false,
     ) {}
 
     /**
@@ -41,14 +45,22 @@ final readonly class SimulationOptions
      * @param array<OfferDiscount> $discounts
      * @param list<OfferLimits> $limits
      * @param list<OfferCharges> $tariffs
+     * @param array<string,OfferComponent> $feesToCheck
      */
-    public static function fromTerms(array $components, array $discounts, array $limits, array $tariffs = []): self
-    {
+    public static function fromTerms(
+        array $components,
+        array $discounts,
+        array $limits,
+        array $tariffs = [],
+        array $feesToCheck = [],
+        bool $domestic = false,
+        bool $inclusive = false,
+    ): self {
         $power = $tiers = $periods = $needsStart = $standardEnergy = false;
         $charges = $confirmations = $energyChoices = $powerChoices = [];
         $energyAreas = [];
         $standardPrice = false;
-        $optionalPrices = [];
+        $optionalPrices = $fixedFees = [];
         foreach ($components as $component) {
             $option = $component->option;
             $hasPower = isset($component->rates[OfferComponent::POWER]);
@@ -65,6 +77,8 @@ final readonly class SimulationOptions
             if ($option === null) {
                 $power = $power || $hasPower;
                 $standardEnergy = $standardEnergy || $component->canPriceEnergy();
+            } elseif (isset($feesToCheck[$option])) {
+                $fixedFees[$option][] = $component;
             } else {
                 $charges[$option] = $component->name;
                 if ($component->canPriceEnergy()) {
@@ -111,11 +125,14 @@ final readonly class SimulationOptions
             $confirmations,
             $standardEnergy ? [] : array_values(array_unique($energyChoices)),
             $powerChoices,
-            onlyCommercialEnergy: array_keys($energyAreas) === ['02'],
+            onlyCommercialEnergy: !$inclusive && array_keys($energyAreas) === ['02'],
             tariffChoices: $choices,
             tariffDate: $date,
             tariffSupplements: array_values(array_unique($supplements)),
             optionalEnergyPrices: $standardPrice ? [] : array_values(array_unique($optionalPrices)),
+            fixedFees: $fixedFees,
+            domestic: $domestic,
+            inclusive: $inclusive,
         );
     }
 
@@ -127,5 +144,12 @@ final readonly class SimulationOptions
             }
         }
         return $this->powerCharge;
+    }
+
+    public function canEstimateBill(ConsumptionProfile $profile): bool
+    {
+        return $this->domestic && $profile->power !== null && $profile->resident !== null
+            && !$this->onlyCommercialEnergy
+            && ($this->optionalEnergyPrices === [] || array_intersect($this->optionalEnergyPrices, $profile->conditions) !== []);
     }
 }

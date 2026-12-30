@@ -5,7 +5,9 @@ declare(strict_types=1);
 use App\Energy\Offer\ConsumptionProfile;
 use App\Energy\Offer\OfferCostLine;
 use App\Energy\Offer\OfferEstimate;
+use App\Energy\Offer\OfferScenarios;
 use App\Energy\Offer\OfferSimulation;
+use App\Energy\Offer\SimulationInput;
 use App\Energy\Offer\SimulationPresenter;
 use App\Shared\Helpers\Translate;
 use App\Shared\Widgets\Card;
@@ -15,9 +17,10 @@ use Yiisoft\Yii\DataView\GridView\Column\DataColumn;
 
 /**
  * @var OfferSimulation $simulation
+ * @var SimulationInput $input
  * @var array<string, list<string>> $errors
  * @var ConsumptionProfile|null $profile
- * @var OfferEstimate|null $estimate
+ * @var OfferEstimate|OfferScenarios|null $estimate
  */
 
 $editions = [];
@@ -27,8 +30,16 @@ $differenceOnly = false;
 $index = $simulation->index;
 $canCalculate = $simulation->canCalculate();
 $messages = SimulationPresenter::exclusions($simulation);
-$summary = $estimate === null ? [] : SimulationPresenter::summary($estimate);
-$indexPrice = $estimate?->indexPrice;
+$summary = match (true) {
+    $estimate instanceof OfferScenarios => SimulationPresenter::scenarios($estimate),
+    $estimate instanceof OfferEstimate => SimulationPresenter::summary($estimate),
+    default => [],
+};
+$indexPrice = $estimate instanceof OfferScenarios ? $estimate->without->indexPrice : $estimate?->indexPrice;
+$bill = $estimate instanceof OfferScenarios ? $estimate->without->bill : $estimate?->bill;
+if ($estimate !== null && $bill === null && $profile !== null && $input->options->domestic && $messages === []) {
+    $messages[] = SimulationPresenter::billWarning($input->options, $profile);
+}
 require __DIR__ . '/simulation-body.php';
 ?>
 <section id="simulation">
@@ -36,19 +47,17 @@ require __DIR__ . '/simulation-body.php';
         title: Translate::t('Simulazione economica'),
         body: $body,
         subtitle: $estimate === null && $errors === [] && $canCalculate ? Translate::t('Profilo di consumo annuale di esempio, modificabile.') : null,
-        tools: SimulationPresenter::badge($canCalculate, $messages !== []),
+        tools: SimulationPresenter::badge($canCalculate, $messages !== [], pending: $estimate instanceof OfferScenarios),
         variant: 'primary',
         icon: 'fa-solid fa-calculator',
-        footer: $canCalculate
-            ? Translate::t('La stima copre le sole voci incluse per dodici mesi. Esclude perdite aggiuntive, rete, imposte e oneri generali di sistema.')
-            : null,
+        footer: $estimate === null ? null : SimulationPresenter::scope($bill !== null),
     ) ?>
-    <?php if ($estimate !== null && $profile !== null):
+    <?php if ($estimate instanceof OfferEstimate && $profile !== null):
         /** @var IterableDataReader $costs */
         $costs = new IterableDataReader($estimate->lines);
         ?>
         <?= Grid::render(
-            title: Translate::t('Costi annui per componente'),
+            title: $bill === null ? Translate::t('Costi annui per componente') : Translate::t('Dettaglio dei corrispettivi del venditore'),
             reader: $costs,
             queryParameters: [],
             pageSize: count($estimate->lines),
@@ -67,7 +76,8 @@ require __DIR__ . '/simulation-body.php';
                 ),
                 new DataColumn(
                     header: Translate::t('Quantità'),
-                    content: static fn(OfferCostLine $line): string => SimulationPresenter::quantity($profile, $line->band),
+                    content: static fn(OfferCostLine $line): string => $line->adjustedKwh === null
+                        ? SimulationPresenter::quantity($profile, $line->band) : SimulationPresenter::consumption($line->adjustedKwh),
                     withSorting: false,
                     bodyAttributes: ['class' => 'text-nowrap'],
                 ),

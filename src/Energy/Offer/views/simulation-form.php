@@ -97,6 +97,20 @@ $controls .= Html::div(TextInput::render(
     validated: $validated,
 ), ['class' => 'col-6 col-lg-3'])->encode(false);
 
+if ($options->domestic) {
+    $controls .= Html::div(SelectInput::render(
+        name: 'residence',
+        label: Translate::t('Residenza'),
+        value: $input->residence,
+        options: ['01' => Translate::t('Residente'), '02' => Translate::t('Non residente')],
+        prompt: Translate::t('Seleziona un elemento'),
+        validationErrors: $errors['residence'] ?? [],
+        validated: $validated && $input->residence !== '',
+    ), ['class' => 'col-12 col-lg-4'])->encode(false);
+    if ($options->inclusive) {
+        $body .= Html::div(Translate::t('Rete e oneri sono inclusi nel prezzo. Per il canone si valorizza solo lo scostamento dai kWh inclusi.'), ['class' => 'small mb-3']);
+    }
+}
 if ($options->needsStartMonth) {
     $controls .= Html::div(TextInput::render(
         name: 'startMonth',
@@ -108,6 +122,26 @@ if ($options->needsStartMonth) {
         validationErrors: $errors['startMonth'] ?? [],
         validated: $validated,
     ), ['class' => 'col-12 col-lg-4'])->encode(false);
+}
+if ($options->fixedFees !== []) {
+    $hint = Translate::t('Verifica nelle condizioni del venditore se si applicano le quote fisse opzionali. Lascia «Da verificare» per vedere entrambe le ipotesi.');
+    if ($comparison) {
+        $hint .= ' ' . Translate::t('La scelta vale per entrambe le edizioni.');
+    }
+    $controls .= Html::div($hint, ['class' => 'col-12 mb-2']);
+    foreach ($options->fixedFees as $key => $fees) {
+        $controls .= Html::div(SelectInput::render(
+            name: 'fixedFees[' . $key . ']',
+            label: SimulationPresenter::fixedFeeLabel($fees, $profile),
+            value: $input->fixedFees[$key] ?? '',
+            options: SimulationPresenter::fixedFeeChoices(),
+            prompt: Translate::t('Da verificare'),
+            validated: $validated && isset($input->fixedFees[$key]),
+        ), ['class' => 'col-12 col-lg-6 text-break'])->encode(false);
+    }
+}
+if (isset($errors['fixedFees'])) {
+    $body .= Html::div($errors['fixedFees'][0], ['class' => 'alert alert-danger']);
 }
 if ($options->conditions !== []) {
     $labels = SimulationPresenter::conditions($options);
@@ -239,6 +273,7 @@ $body .= Html::form($currentUrl . '#simulation', 'post', [
 
 $body .= Html::div(Translate::t('Inserisci i kWh annui per fascia senza separatori delle migliaia. Puoi usare fino a tre decimali.'), ['class' => 'small text-muted']);
 $powerHint = match (true) {
+    $options->domestic => Translate::t('Indica residenza e potenza impegnata per includere rete, oneri di sistema e imposte.'),
     $options->powerCharge => Translate::t('Usa i kW impegnati indicati in bolletta. La quota potenza del venditore si applica anche a consumi zero.'),
     $options->powerChoices !== [] => Translate::t('Se scegli un’opzione con quota potenza, indica i kW impegnati.'),
     $options->needsPower() => Translate::t('La potenza serve a verificare i limiti dell’offerta. Le voci incluse non prevedono costi per kW.'),
@@ -246,7 +281,7 @@ $powerHint = match (true) {
 };
 $body .= Html::div($powerHint, ['class' => 'small text-muted']);
 if ($options->conditions !== []) {
-    $body .= Html::div(Translate::t('Seleziona le opzioni da includere e conferma solo i requisiti che soddisfi. Le voci opzionali e gli sconti condizionati sono esclusi in partenza.'), ['class' => 'small text-muted']);
+    $body .= Html::div(Translate::t('Seleziona le opzioni da includere e conferma solo i requisiti che soddisfi.'), ['class' => 'small text-muted']);
 }
 if ($latest !== null) {
     $body .= Html::div(Translate::t('Lo storico arriva a {month}. La media dà lo stesso peso a ciascun mese. I valori futuri possono cambiare.', [

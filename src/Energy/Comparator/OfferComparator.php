@@ -7,6 +7,7 @@ namespace App\Energy\Comparator;
 use App\Energy\Catalog\CatalogXmlReader;
 use App\Energy\Municipality\MunicipalityEntity;
 use App\Energy\Offer\ConsumptionProfile;
+use App\Energy\Offer\DomesticBill;
 use App\Energy\Offer\OfferPresenter;
 use App\Energy\Offer\OfferReader;
 use App\Energy\Offer\OfferSimulation;
@@ -77,11 +78,16 @@ final readonly class OfferComparator
         array $versions,
     ): ComparatorResult {
         $current = $input->current;
+        if ($input->customer === '01' && $rates->missingDomestic() !== []) {
+            return new ComparatorResult(null, null, missingDomesticRates: true);
+        }
         if ($current->contract === 'none') {
             return new ComparatorResult(null, null);
         }
         if ($current->contract !== 'catalog') {
-            return new ComparatorResult($current->manualCost($profile, $pun), null);
+            $sales = $current->manualCost($profile, $pun);
+            $bill = $input->customer === '01' && $sales !== null ? DomesticBill::calculate($rates, $profile, $sales) : null;
+            return new ComparatorResult($bill?->total ?? $sales, null, $bill);
         }
         $id = (int) $current->version;
         $version = $this->offers->getView((int) $versions[$id]['id'], $id);
@@ -92,6 +98,7 @@ final readonly class OfferComparator
         // Il contratto può essere fuori catalogo. I parametri sono invece quelli comuni alle alternative.
         $terms = OfferSimulation::fromVersion((string) $version['source_xml'], $rates);
         $quote = OfferQuote::calculate($terms, $profile, $pun, $input->choices[$id] ?? [], current: true);
-        return new ComparatorResult($quote->estimate?->beforeDiscountsAndOneOffs(), $quote);
+        $bill = $quote->estimate?->recurringBill();
+        return new ComparatorResult($bill?->total ?? $quote->estimate?->beforeDiscountsAndOneOffs(), $quote, $bill);
     }
 }
