@@ -24,6 +24,7 @@ final readonly class TariffRates
         public string $editionDate,
         public array $values,
         public array $supplements = [],
+        public bool $capacitySeriesChanged = false,
     ) {}
 
     /** @return list<string> Lo zero pubblicato è un valore valido. */
@@ -48,7 +49,7 @@ final readonly class TariffRates
                 $sources[$code] = TariffEntity::ARERA;
             }
         }
-        return new self($this->editionDate, $values, $sources);
+        return new self($this->editionDate, $values, $sources, $this->capacitySeriesChanged);
     }
 
     public function keepExistingPrices(self $current): self
@@ -67,7 +68,14 @@ final readonly class TariffRates
                 }
             }
         }
-        return new self($this->editionDate, $values, $sources);
+        return new self($this->editionDate, $values, $sources, $this->capacitySeriesChanged);
+    }
+
+    /** Portale Offerte §3.5.1. Il fattore si applica al solo PUN di mercato, prima dello spread. */
+    public function punWithLosses(BigDecimal|BigRational $pun): BigDecimal|BigRational|null
+    {
+        $losses = $this->values['lambda'] ?? null;
+        return $losses === null ? null : $pun->multipliedBy($losses->plus(1));
     }
 
     public function capacity(): ?BigRational

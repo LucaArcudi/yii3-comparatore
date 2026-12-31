@@ -6,6 +6,7 @@ namespace App\Energy\Inspection;
 
 use App\Energy\Offer\DomesticBill;
 use App\Energy\Offer\OfferComponent;
+use App\Energy\Offer\PriceAnomaly;
 use Brick\Math\BigDecimal;
 use Brick\Math\BigRational;
 
@@ -18,12 +19,18 @@ final readonly class ImpactResult
     public ?ImpactAmount $oneOffCharges;
     public ?ImpactAmount $discounts;
 
-    /** @param list<ImpactLine> $lines */
+    /**
+     * @param list<ImpactLine> $lines
+     * @param list<PriceAnomaly> $previousAnomalies
+     * @param list<PriceAnomaly> $currentAnomalies
+     */
     public function __construct(
         public array $lines,
         public BigDecimal|BigRational|null $indexPrice = null,
         public ?DomesticBill $previousBill = null,
         public ?DomesticBill $currentBill = null,
+        public array $previousAnomalies = [],
+        public array $currentAnomalies = [],
     ) {
         $energy = $charges = $power = $once = $discounts = [];
         foreach ($lines as $line) {

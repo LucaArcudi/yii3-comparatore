@@ -35,6 +35,7 @@ $canCalculate = $simulation->canCalculate();
 $indexPrice = $impact instanceof ImpactScenarios ? $impact->without->indexPrice : $impact?->indexPrice;
 $differenceOnly = $index !== null && !$input->usesHistory() && $indexPrice === null;
 $messages = [];
+$anomalies = ImpactPresenter::anomalies($impact, $from, $to);
 foreach ($simulation->exclusions as [$reason, $component]) {
     $messages[] = ImpactPresenter::exclusion($reason, $component);
 }
@@ -72,7 +73,7 @@ if (!$differenceOnly && $impact instanceof ImpactResult && ($impact->discounts !
         title: Translate::t('Simulazione economica'),
         body: $body,
         subtitle: $impact === null && $errors === [] && $canCalculate ? Translate::t('Profilo di consumo annuale di esempio, modificabile.') : null,
-        tools: SimulationPresenter::badge($canCalculate, $messages !== [], $differenceOnly, $impact instanceof ImpactScenarios),
+        tools: SimulationPresenter::badge($canCalculate, $messages !== [], $differenceOnly, $impact instanceof ImpactScenarios || $anomalies !== []),
         variant: 'primary',
         icon: 'fa-solid fa-calculator',
         footer: match (true) {

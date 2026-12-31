@@ -152,7 +152,7 @@ docker compose exec -T app ./yii energy:import-tariffs
 
 Il comando scarica dal [Portale Offerte](https://www.ilportaleofferte.it/portaleOfferte/it/open-data.page)
 il CSV **Offerte Mercato Libero → Elettrico → Parametri** per l’ultima edizione,
-per le date senza parametri e per quelle senza PD, PPE o uno dei 16 valori
+per le date senza parametri e per quelle senza PD, PPE, `lambda` o uno dei 16 valori
 per la [bolletta domestica](#bolletta-domestica). Controlla **Energy → Log
 importazioni → Tariffe elettriche**. Ogni data ha un log e una transazione.
 Il codice di uscita è 1 se almeno un import fallisce. Si possono ritentare le
@@ -161,7 +161,8 @@ e termina senza scaricare dati.
 
 Al primo avvio dopo l’aggiornamento il comando completa anche le edizioni
 storiche, finché i relativi CSV sono disponibili sul Portale. Non occorrono
-nuovi cron o migrazioni. Se manca un parametro domestico, il log ne indica
+nuovi cron o migrazioni. Se manca il fattore di perdita di rete `lambda`
+oppure un parametro domestico, il log ne indica
 il codice. Si conservano gli altri valori validi e si riprova al prossimo
 avvio. Uno zero pubblicato è un valore valido. Nessun campo mancante viene
 sostituito con zero o con un valore di un’altra edizione.
@@ -210,6 +211,16 @@ e il titolo del foglio, cerca le colonne PD e PPE nella quota energia in
 Conserva il segno della PPE. Per esempio, nel [foglio ottobre–dicembre 2026](https://www.arera.it/fileadmin/area_operatori/prezzi_e_tariffe/E2026-smt.xlsx)
 il PD è **0,017730 €/kWh** e la PPE è **−0,010270 €/kWh**. Il dettaglio
 delle simulazioni indica la fonte delle voci integrate.
+
+Il Portale può anticipare l’aggiornamento dei prezzi di capacità. Il lettore
+confronta `cpty_mrkt_1`, `cpty_mrkt_2` e `cpty_mrkt_3` con i tre valori della
+prima pubblicazione disponibile nello stesso trimestre. Se cambiano tutti e
+tre, la decorrenza di PD e PPE integrate da altre fonti richiede verifica.
+Le offerte interessate hanno una stima parziale e restano fuori classifica.
+I valori presenti direttamente nel CSV del Portale restano utilizzabili.
+Il controllo riparte a ogni trimestre. Può segnalare anche una rettifica
+completa e non rileva gli anticipi se manca una pubblicazione precedente.
+Vedi la [verifica del 30 dicembre](energy-validation.md#cambio-di-trimestre).
 
 Se il trimestre tarda a uscire o il file cambia formato, il log riporta un
 avviso. I parametri validi del Portale vengono salvati e i prezzi già acquisiti
@@ -346,10 +357,11 @@ per codice servono `ENERGY_OFFER_ACCESS` ed `ENERGY_OFFER_VIEW_ALL`.
 5. Seleziona **Solo classifica** o imposta il contratto attuale e premi
    **Confronta offerte**. Puoi filtrare per nome, codice, partita IVA del
    venditore e, con un riferimento valido, **Solo più convenienti**.
-6. In **Da approfondire**, cerca le [quote fisse da verificare](#quote-fisse-da-verificare).
-   Apri **Opzioni e condizioni per gli sconti**, scegli **Includi** oppure
-   **Escludi** per ogni quota e premi **Ricalcola**. L’offerta entra in
-   classifica quando tutti i dati necessari sono disponibili.
+6. In **Da approfondire**, controlla le [quote fisse](#quote-fisse-da-verificare),
+   le [altre componenti e gli sconti](#componenti-e-sconti-da-verificare).
+   Apri **Opzioni e condizioni per gli sconti**, indica le voci previste dal
+   contratto e premi **Ricalcola**. Un’anomalia economica ancora presente
+   tiene l’offerta fuori classifica anche dopo la scelta.
 
 ### Contratto attuale e risparmio
 
@@ -513,8 +525,9 @@ variazione percentuale usa come base il primo e mostra un trattino se è zero.
 - **Non calcolabile** indica che mancano voci utilizzabili o che le regole
   di prezzo sono incompatibili. Il dettaglio ne spiega il motivo.
 
-Restano fuori dal calcolo le fasce peak/off-peak, le voci ambigue e le perdite
-aggiuntive. Per **Altri usi** il confronto resta limitato alla vendita.
+Restano fuori dal calcolo le fasce peak/off-peak e le voci ambigue. Per
+**Altri usi** il confronto resta limitato alla vendita. Per esempi riproducibili
+consulta la [verifica su offerte e fatture](energy-validation.md).
 
 ### Bolletta domestica
 
@@ -619,7 +632,7 @@ Se mancano parametri o ci sono codici incompatibili, controlla le esclusioni.
 Per provare una coppia di offerte **Altri usi** del 25 dicembre 2026, usa
 1.200, 900 e 900 kWh, 6 kW, indice manuale 0,10 €/kWh, D99 aggiuntivo e
 nessuno sconto. CHIARA POWER BUS ha D99 di 0,017783 €/kWh e la stima arriva a
-792,303 €. EASY POWER BUS ha D99 di 0,013511 €/kWh e arriva a 783,987 €.
+822,303 €. EASY POWER BUS ha D99 di 0,013511 €/kWh e arriva a 813,987 €.
 La differenza prima dell’arrotondamento è 8,316 €.
 
 ### Quote fisse da verificare
@@ -668,6 +681,75 @@ del 23 dicembre 2026, §3.5.2, riportano anche l’unità `05` per importi fissi
 Qui prevale l’unità dichiarata nel tracciato SII. Gli importi `05` in euro
 restano una tantum e non attivano questa verifica.
 
+### Componenti e sconti da verificare
+
+Per le edizioni di dicembre 2026 la verifica usa le [specifiche SII v5.1](https://siiportale.acquirenteunico.it/processi/trasversali/mercato-retail)
+del 23 dicembre, §7.1 pp. 58–62, e gli XSD v5.0 del tracciato in vigore
+dal 1° aprile 2026. Per le voci di vendita e gli sconti valgono le
+[regole del Portale v4.4](https://www.ilportaleofferte.it/portaleOfferte/resources/cms/documents/b943924c94e11c905fd24042726275d1.pdf#page=29)
+del 23 dicembre, §§3.5.2–3.5.7. Le conferme e le soglie seguenti sono
+precauzioni del simulatore per il profilo scelto.
+
+**Consumo e potenza.** Per ciascuna componente opzionale a consumo
+(macroarea 02 o 04) o in €/kW, indica **Includi** o **Escludi**.
+L’opzione verde 06 mantiene la sua selezione separata. Il prezzo indicato
+può variare per fascia, periodo e scaglione. A 10.000 kWh, una voce di
+0,0022 €/kWh incide per 22 € prima delle imposte. A 6 kW, una quota da
+15 €/kW vale 90 € anche con consumi nulli. Per vedere questa ipotesi servono
+i kW. Se escludi la quota, i kW servono solo per gli altri vincoli e costi.
+
+Se tutti i prezzi energia 04 sono opzionali, includine almeno uno. In
+assenza della macroarea 04, se tutte le voci a consumo utilizzabili sono
+opzionali, selezionane almeno una. Questo evita di stimare il solo indice
+o canone. Le altre opzioni senza effetto economico sul profilo lasciano
+proseguire il calcolo.
+
+**Sconti.** Prima si controllano i requisiti, compresi quelli personalizzati.
+Poi si verifica separatamente se lo sconto in €/kWh è già compreso nel
+prezzo pubblicato. La stessa precauzione vale per più sconti fissi
+applicabili con nomi diversi ma identici per importo, unità, periodo e
+trattamento IVA. Due sconti di pari nome nella stessa versione restano
+esclusi per ambiguità.
+
+- Scegli **Già incluso o non cumulabile** per lasciare il prezzo invariato.
+- Scegli **Sottrai in aggiunta** solo se le condizioni del venditore
+  confermano una riduzione ulteriore. La scelta da sola non attribuisce
+  il diritto allo sconto.
+- Con uno spread XML di 0,0099 €/kWh e uno sconto di 0,0022 €/kWh,
+  la prima scelta conserva 0,0099 e la seconda porta a 0,0077 €/kWh.
+  L’XML da solo non consente di stabilire quale ipotesi sia corretta.
+
+Con **Da verificare** le due anteprime escludono o includono insieme le
+sole voci in sospeso. Non rappresentano necessariamente il minimo e il
+massimo, perché uno sconto può compensare un costo. Il PUN si conta una
+volta per fascia. Le scelte restano nel modulo della singola versione.
+Nel confronto tra edizioni una rinomina univoca di una quota conserva
+la stessa scelta. Sconti con requisiti, prezzi o periodi diversi hanno
+conferme distinte. La data accanto alla scelta indica l’edizione interessata.
+Per il contratto attuale da catalogo si verificano le
+quote ricorrenti e si escludono gli sconti e i costi una tantum.
+
+### Controlli di plausibilità economica
+
+La scheda e il confronto mantengono gli importi originali e mostrano
+**Da verificare**. Il comparatore sospende la classifica per la singola
+offerta coinvolta. Un problema sul riferimento, anche manuale, sospende
+i risparmi e lascia consultabili le altre offerte.
+
+| Segnale | Quando viene mostrato |
+|---|---|
+| Prezzo unitario insolito | In valore assoluto, almeno 1 €/kWh, 200 €/kW o 1.000 € annui o una tantum. Per la potenza si segnalano anche gli importi diversi da zero con valore assoluto inferiore a 0,10 €/kW. |
+| Unità sospetta | Una voce una tantum in macroarea 05 ha un’unità diversa da 05 (€). Le combinazioni non supportate, come una quota annua in macroarea 02, restano escluse. |
+| Possibile sovrapposizione | Due voci impresa applicate nella stessa macroarea, fascia e unità hanno lo stesso prezzo effettivo non nullo. Occorre controllare che siano davvero cumulative. |
+| Totale sospetto | Totale negativo oppure vendita e dispacciamento almeno pari a 1.000 € + 200 € per kW + 1 € per kWh. Senza indice, la modalità **Solo variazioni** controlla solo le singole voci. |
+
+I controlli esaminano i prezzi che incidono sul calcolo, inclusi quelli di
+un solo mese o scaglione prima della media. Un’opzione verde a 10 €/kWh
+aggiungerebbe 100.000 € su 10.000 kWh. Attivandola compare l’avviso e
+l’offerta esce dalla classifica. Disattivandola il prezzo non incide.
+Le soglie interne possono segnalare anche contratti legittimi. Il sistema
+non converte gli importi né elimina le voci sulla base del testo libero.
+
 ### Potenza, sconti e prezzi a scaglioni
 
 I due moduli usano i dati della versione conservata in MySQL. Anche le
@@ -690,7 +772,8 @@ La selezione delle opzioni è inizialmente vuota e vale anche nel confronto.
 L’unità determina il calcolo. I codici `01`, `02`, `03` e `05` indicano
 rispettivamente €/anno, €/kW, €/kWh ed euro. Se tutte le voci a consumo sono
 opzionali devi sceglierne almeno una per stimare la spesa. La sola opzione
-verde non basta. Una quota potenza opzionale richiede i kW quando la selezioni.
+verde non basta. Una quota potenza opzionale richiede i kW per includerla
+o per vedere le due ipotesi.
 Se tutte le voci a consumo utilizzabili sono in macroarea 02, compare un avviso.
 La stima le include e invita a verificare se coprono il prezzo dell’energia.
 
@@ -723,7 +806,7 @@ Con un costo di attivazione di 20 € e uno sconto di 6 € il totale diventa
 
 | `CONDIZIONE_APPLICAZIONE` | Requisiti nella simulazione |
 |---|---|
-| 00 | Applicato automaticamente, anche se il nome commerciale cita una condizione |
+| 00 | Requisito sempre soddisfatto. Resta la verifica della cumulabilità quando prevista |
 | 01 | Fatturazione elettronica |
 | 02 | Gestione online |
 | 03 | Fatturazione elettronica e domiciliazione bancaria, entrambe selezionate |
@@ -809,8 +892,19 @@ Per il valore manuale usa una cifra intera da 0 a 9 e fino a 12 decimali, con vi
 Se la quotazione è in €/MWh, dividila per 1.000 (100 €/MWh = 0,100 €/kWh).
 Inserendo `0` simuli esplicitamente un indice a zero. Il valore resta costante
 per tutte le fasce e per tutto l’anno, anche in presenza di prezzi orari.
-La stima esclude perdite di rete e oscillazioni di mercato. Lo storico
-non prevede i prezzi futuri e non ricostruisce i consumi orari.
+Per i codici PUN `01`, `08` e `12` inserisci il prezzo di mercato prima
+delle perdite. Secondo le [regole del Portale v4.4 del 23 dicembre 2026](https://www.ilportaleofferte.it/portaleOfferte/resources/cms/documents/b943924c94e11c905fd24042726275d1.pdf#page=27)
+§3.5.1, la quota variabile è `PUN × (1 + lambda) + spread`. Il fattore
+pubblicato nell’edizione si applica al solo PUN, storico o manuale, anche
+per il contratto attuale. Prezzi fissi, spread, corrispettivi di dispacciamento
+e indici manuali `05` e `99` rimangono agli importi indicati. Lo storico
+conserva le quotazioni originali. Una media storica rappresenta uno scenario
+costante e può differire dalle previsioni trimestrali del Portale.
+
+Se manca `lambda`, lo storico è ancora consultabile. La stima che usa il PUN
+mostra il valore senza perdite e segnala il dato mancante. L’offerta rimane
+fuori classifica e un contratto attuale al PUN sospende il calcolo dei risparmi.
+Si possono ancora confrontare le variazioni di spread a parità di indice.
 
 Il calcolo usa i dati strutturati degli XML già importati.
 
@@ -835,14 +929,15 @@ Il calcolo usa i dati strutturati degli XML già importati.
 Ipotizziamo un consumo annuo di 3.000 kWh. Uno spread che passa da 0,0088 a
 0,0118 €/kWh comporta 9 € in più. Una quota annua che passa da 96 a 108 €
 aggiunge altri 12 €. L’impatto è **+21 € all’anno**, in media **+1,75 € al mese**.
-Con un PUN ipotetico di **0,100 €/kWh** si possono stimare anche i costi.
+Con un PUN di **0,100 €/kWh** e `lambda` pari a **0,10**, il PUN applicato
+è 0,110 €/kWh.
 
 | Voce annua | Prima | Dopo | Differenza |
 |---|---:|---:|---:|
-| PUN su 3.000 kWh | 300,00 € | 300,00 € | 0,00 € |
+| PUN con perdite su 3.000 kWh | 330,00 € | 330,00 € | 0,00 € |
 | Spread | 26,40 € | 35,40 € | +9,00 € |
 | Quota fissa | 96,00 € | 108,00 € | +12,00 € |
-| **Totale delle voci incluse** | **422,40 €** | **443,40 €** | **+21,00 € (+4,97%)** |
+| **Totale delle voci incluse** | **452,40 €** | **473,40 €** | **+21,00 € (+4,64%)** |
 
 ## Come interpretare lo storico
 
@@ -921,6 +1016,7 @@ le verifiche del lettore e quelle sulla persistenza usa i comandi seguenti.
 make test Unit EnergyCatalogTest
 make test Unit EnergyPunTest
 make test Unit EnergyTariffTest
+make test Unit EnergyPriceReviewTest
 make test Unit EnergyImportSqlTest
 ```
 

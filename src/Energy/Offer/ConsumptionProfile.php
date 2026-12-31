@@ -12,7 +12,7 @@ final readonly class ConsumptionProfile
     /**
      * @param list<string> $conditions
      * @param array<string,string> $tariffChoices
-     * @param array<string,string> $fixedFees Scelte esplicite per quota, 1 inclusa e 0 esclusa.
+     * @param array<string,string> $decisions Scelte esplicite per voce, 1 inclusa e 0 esclusa.
      */
     public function __construct(
         public BigDecimal $f1,
@@ -22,7 +22,7 @@ final readonly class ConsumptionProfile
         public array $conditions = [],
         public ?string $startMonth = null,
         public array $tariffChoices = [],
-        public array $fixedFees = [],
+        public array $decisions = [],
         public ?bool $resident = null,
     ) {
         if ($f1->isNegative() || $f2->isNegative() || $f3->isNegative()) {
@@ -33,9 +33,9 @@ final readonly class ConsumptionProfile
         }
     }
 
-    public function fixedFeeChoice(string $key): ?bool
+    public function decision(string $key): ?bool
     {
-        return match ($this->fixedFees[$key] ?? null) {
+        return match ($this->decisions[$key] ?? null) {
             '1' => true,
             '0' => false,
             default => null,
@@ -43,7 +43,7 @@ final readonly class ConsumptionProfile
     }
 
     /** @param list<string> $pending */
-    public function withFixedFees(array $pending, bool $include): self
+    public function withDecisions(array $pending, bool $include): self
     {
         return new self(
             $this->f1,
@@ -53,7 +53,7 @@ final readonly class ConsumptionProfile
             $this->conditions,
             $this->startMonth,
             $this->tariffChoices,
-            array_fill_keys($pending, $include ? '1' : '0') + $this->fixedFees,
+            array_fill_keys($pending, $include ? '1' : '0') + $this->decisions,
             $this->resident,
         );
     }

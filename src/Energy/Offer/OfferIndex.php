@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Energy\Offer;
 
+use App\Energy\Tariff\TariffRates;
 use Brick\Math\BigDecimal;
+use Brick\Math\BigRational;
 use SimpleXMLElement;
 
 /** Regola di indicizzazione dichiarata dal venditore, senza quotazioni di mercato. */
@@ -70,6 +72,15 @@ final readonly class OfferIndex
     {
         // SII §7.1, pp. 53–54. La periodicità di fatturazione non cambia l'indice.
         return $this->allowsManualPrice() && in_array($this->code, ['01', '08', '12'], true);
+    }
+
+    /** In assenza di lambda resta visibile la sola stima parziale, con l'esclusione segnalata. */
+    public function appliedPrice(BigDecimal|BigRational|null $price, ?TariffRates $rates): BigDecimal|BigRational|null
+    {
+        if ($price === null || !$this->allowsPunHistory()) {
+            return $price;
+        }
+        return $rates?->punWithLosses($price) ?? $price;
     }
 
     public function incompatibility(self $next): ?string

@@ -6,10 +6,12 @@ namespace App\Energy\Inspection;
 
 use App\Energy\Offer\ConsumptionProfile;
 use App\Energy\Offer\DomesticBill;
-use App\Energy\Offer\FixedFees;
+use App\Energy\Offer\PriceReview;
 use App\Energy\Offer\OfferCharges;
 use App\Energy\Offer\OfferComponent;
 use App\Energy\Offer\OfferDescriptions;
+use App\Energy\Offer\OfferCostLine;
+use App\Energy\Offer\PriceAnomaly;
 use App\Energy\Offer\OfferDiscount;
 use App\Energy\Offer\OfferIndex;
 use App\Energy\Offer\OfferLimits;
@@ -29,7 +31,7 @@ final readonly class ImpactSimulation
      * @param list<array{?OfferDiscount, ?OfferDiscount}> $discounts
      * @param list<OfferLimits> $limits
      * @param list<array{string, string}> $exclusions Motivo e nome della voce esclusa.
-     * @param list<FixedFees> $fixedFees Una verifica per edizione.
+     * @param list<PriceReview> $reviews Una verifica per edizione.
      */
     private function __construct(
         public array $descriptions,
@@ -40,9 +42,9 @@ final readonly class ImpactSimulation
         private array $limits = [],
         private OfferCharges $previousCharges = new OfferCharges(),
         private OfferCharges $currentCharges = new OfferCharges(),
-        private array $fixedFees = [],
+        private array $reviews = [],
         private bool $domestic = false,
-        private ?TariffRates $domesticRates = null,
+        public ?TariffRates $tariffs = null,
         private ?int $previousIncludedKwh = null,
         private ?int $currentIncludedKwh = null,
     ) {}
@@ -120,9 +122,12 @@ final readonly class ImpactSimulation
             $old->charges,
             $new->charges,
             // Una quota esclusa dal confronto non deve richiedere una scelta o un mese di attivazione.
-            [FixedFees::fromComponents(array_column($pairs, 0)), FixedFees::fromComponents(array_column($pairs, 1))],
+            [
+                new PriceReview(array_column($pairs, 0), array_filter(array_column($discounts, 0))),
+                new PriceReview(array_column($pairs, 1), array_filter(array_column($discounts, 1))),
+            ],
             $old->domestic && $new->domestic && $hasEnergy,
-            $old->domesticRates,
+            $old->tariffs,
             $old->includedKwh,
             $new->includedKwh,
         );
@@ -169,16 +174,12 @@ final readonly class ImpactSimulation
                 $discounts[] = $after;
             }
         }
-        $feesToCheck = [];
-        foreach ($this->fixedFees as $fees) {
-            $feesToCheck += $fees->options;
-        }
         return SimulationOptions::fromTerms(
             $components,
             $discounts,
             $this->limits,
             [$this->previousCharges, $this->currentCharges],
-            $feesToCheck,
+            $this->reviews,
             $this->domestic,
             $this->previousIncludedKwh !== null,
         );
@@ -198,15 +199,18 @@ final readonly class ImpactSimulation
             throw new InvalidArgumentException('Valore dell’indice non ammesso per questa simulazione.');
         }
 
+        if (!$this->options()->hasEnergyPrice($profile->decisions)) {
+            throw new InvalidArgumentException('Seleziona almeno una voce a consumo.');
+        }
         // Una quota standard in un'edizione non risolve l'ambiguità dell'altra.
         $pending = [];
-        foreach ($this->fixedFees as $fees) {
-            array_push($pending, ...$fees->pending($profile));
+        foreach ($this->reviews as $review) {
+            array_push($pending, ...$review->pending($profile));
         }
         if ($pending !== []) {
             return new ImpactScenarios(
-                $this->impact($profile->withFixedFees($pending, false), $indexPrice),
-                $this->impact($profile->withFixedFees($pending, true), $indexPrice),
+                $this->impact($profile->withDecisions($pending, false), $indexPrice),
+                $this->impact($profile->withDecisions($pending, true), $indexPrice),
             );
         }
         return $this->impact($profile, $indexPrice);
@@ -215,8 +219,9 @@ final readonly class ImpactSimulation
     private function impact(ConsumptionProfile $profile, BigDecimal|BigRational|null $indexPrice): ImpactResult
     {
         $lines = [];
-        $before = OfferComponent::costs(array_column($this->pairs, 0), $profile, $indexPrice, $this->previousIncludedKwh);
-        $after = OfferComponent::costs(array_column($this->pairs, 1), $profile, $indexPrice, $this->currentIncludedKwh);
+        $appliedPrice = $this->index?->appliedPrice($indexPrice, $this->tariffs);
+        $before = OfferComponent::costs(array_column($this->pairs, 0), $profile, $appliedPrice, $this->previousIncludedKwh);
+        $after = OfferComponent::costs(array_column($this->pairs, 1), $profile, $appliedPrice, $this->currentIncludedKwh);
         foreach ($before as $position => $line) {
             $next = $after[$position];
             $amount = new ImpactAmount($line->amount, $next->amount);
@@ -229,18 +234,37 @@ final readonly class ImpactSimulation
             $lines[] = new ImpactLine($name, $line->band, $amount, weighted: $line->weighted || $next->weighted, adjustedKwh: $quantity);
         }
 
-        array_push($lines, ...$this->tariffLines($profile));
+        $previousCosts = $this->previousCharges->costs($profile);
+        $currentCosts = $this->currentCharges->costs($profile);
+        $tariffLines = $this->tariffLines($previousCosts, $currentCosts);
+        foreach ($tariffLines as $code => $tariff) {
+            if (isset($previousCosts[$code])) {
+                $before[] = $previousCosts[$code];
+            }
+            if (isset($currentCosts[$code])) {
+                $after[] = $currentCosts[$code];
+            }
+            $lines[] = $tariff;
+        }
+
         $previousCredit = $currentCredit = null;
+        $previousBonuses = $currentBonuses = [];
         foreach ($this->discounts as [$previous, $current]) {
-            $first = $previous?->cost($profile);
-            $last = $current?->cost($profile);
+            $first = $this->reviews[0]->discountCost($previous, $profile);
+            $last = $this->reviews[1]->discountCost($current, $profile);
             if ($first !== null && $previous?->afterVat) {
+                $previousBonuses[] = $first;
                 $previousCredit = $first->amount->plus($previousCredit ?? 0);
                 $first = null;
+            } elseif ($first !== null) {
+                $before[] = $first;
             }
             if ($last !== null && $current?->afterVat) {
+                $currentBonuses[] = $last;
                 $currentCredit = $last->amount->plus($currentCredit ?? 0);
                 $last = null;
+            } elseif ($last !== null) {
+                $after[] = $last;
             }
             $discount = $first ?? $last;
             if ($discount !== null) {
@@ -249,21 +273,35 @@ final readonly class ImpactSimulation
             }
         }
         $previousBill = $currentBill = null;
-        if ($this->domesticRates !== null && $this->exclusions === [] && ($this->index === null || $indexPrice !== null)
+        if ($this->domestic && $this->tariffs !== null && $this->exclusions === [] && ($this->index === null || $indexPrice !== null)
             && $this->options()->canEstimateBill($profile)) {
             $sales = ImpactAmount::sum(array_column($lines, 'amount'));
             $inclusive = $this->previousIncludedKwh !== null;
-            $previousBill = DomesticBill::calculate($this->domesticRates, $profile, $sales->before, $previousCredit, $inclusive);
-            $currentBill = DomesticBill::calculate($this->domesticRates, $profile, $sales->after, $currentCredit, $inclusive);
+            $previousBill = DomesticBill::calculate($this->tariffs, $profile, $sales->before, $previousCredit, $inclusive);
+            $currentBill = DomesticBill::calculate($this->tariffs, $profile, $sales->after, $currentCredit, $inclusive);
         }
-        return new ImpactResult($lines, $indexPrice, $previousBill, $currentBill);
+        if ($previousBill !== null && $currentBill !== null) {
+            array_push($before, ...$previousBonuses);
+            array_push($after, ...$currentBonuses);
+        }
+        $differenceOnly = $this->index !== null && $indexPrice === null;
+        return new ImpactResult(
+            $lines,
+            $indexPrice,
+            $previousBill,
+            $currentBill,
+            PriceAnomaly::detect($before, $profile, $previousBill, $differenceOnly),
+            PriceAnomaly::detect($after, $profile, $currentBill, $differenceOnly),
+        );
     }
 
-    /** @return list<ImpactLine> */
-    private function tariffLines(ConsumptionProfile $profile): array
+    /**
+     * @param array<string,OfferCostLine> $previousCosts
+     * @param array<string,OfferCostLine> $currentCosts
+     * @return array<string,ImpactLine>
+     */
+    private function tariffLines(array $previousCosts, array $currentCosts): array
     {
-        $previousCosts = $this->previousCharges->costs($profile);
-        $currentCosts = $this->currentCharges->costs($profile);
         $lines = [];
         foreach ($previousCosts + $currentCosts as $code => $charge) {
             $old = $previousCosts[$code] ?? null;
@@ -280,7 +318,7 @@ final readonly class ImpactSimulation
             if ($oldName !== null && $newName !== null && $oldName !== $newName) {
                 $name = $oldName . ' → ' . $newName;
             }
-            $lines[] = new ImpactLine($name, $charge->band, $amount, tariff: $code);
+            $lines[$code] = new ImpactLine($name, $charge->band, $amount, tariff: $code);
         }
         return $lines;
     }

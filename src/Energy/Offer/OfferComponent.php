@@ -80,7 +80,7 @@ final readonly class OfferComponent
         foreach ($components as $component) {
             $hasEnergy = $hasEnergy || $component->canPriceEnergy();
             if ($component->option !== null) {
-                $include = $profile->fixedFeeChoice($component->option) ?? in_array($component->option, $profile->conditions, true);
+                $include = $profile->decision($component->option) ?? in_array($component->option, $profile->conditions, true);
                 if (!$include) {
                     continue;
                 }
@@ -105,8 +105,17 @@ final readonly class OfferComponent
             if ($indexPrice !== null) {
                 $costs[] = new OfferCostLine(null, $band, $indexPrice, $profile, adjustedKwh: $adjusted);
             }
-            $rate = OfferRate::effective($rates, $profile, $this->isEnergy());
-            $costs[] = new OfferCostLine($this->name, $band, $rate, $profile, weighted: count($rates) > 1, adjustedKwh: $adjusted);
+            [$rate, $declared] = OfferRate::applied($rates, $profile, $this->isEnergy());
+            $costs[] = new OfferCostLine(
+                $this->name,
+                $band,
+                $rate,
+                $profile,
+                weighted: count($rates) > 1,
+                adjustedKwh: $adjusted,
+                area: $this->area,
+                declaredRates: $declared,
+            );
         }
 
         return $costs;
@@ -125,10 +134,8 @@ final readonly class OfferComponent
 
     public function comparisonKey(): string
     {
-        // Per una quota fissa opzionale rinominata il confronto richiede una corrispondenza univoca.
-        $option = $this->option !== null && $this->area === '01' && isset($this->rates[self::ANNUAL])
-            ? 'fixed'
-            : $this->option;
+        // Il nome non entra nell'abbinamento delle voci rinominate. Serve comunque una coppia univoca.
+        $option = $this->option === null ? 'standard' : 'optional';
         return serialize([$this->area, $option, array_keys($this->rates)]);
     }
 
@@ -167,6 +174,7 @@ final readonly class OfferComponent
             default => null,
         };
         if ($expected === null || ($unit === '05' && count($prices) !== 1)
+            || ($area === '02' && $unit !== '03')
             || ($unit === '03' && !in_array($area, ['02', '04', '06'], true))) {
             return self::fromNode($node, [], 'unit');
         }

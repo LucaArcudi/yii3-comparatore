@@ -16,7 +16,7 @@ final class TariffCsvReader
         'rst', 'rstg', 'dispbt_d', 'dispbt_nd', 'pcv_c', 'pcv_a',
     ];
     private const OTHER = [
-        'corrdisp', 'cdispd', 'cdisp', 'pd', 'ppe',
+        'corrdisp', 'cdispd', 'cdisp', 'pd', 'ppe', 'lambda',
         'msd', 'modeol', 'uniess', 'terna', 'capprod', 'interr',
     ];
 
@@ -47,8 +47,10 @@ final class TariffCsvReader
                 throw new DomainException("Parametro $code ripetuto.");
             }
             $values[$code] = $this->amount($row['valore'], $code);
-            if ($code === 'iva_c' && ($values[$code]->isNegative() || $values[$code]->isGreaterThan(1))) {
-                throw new DomainException('Aliquota IVA domestica fuori intervallo.');
+            if (in_array($code, ['iva_c', 'lambda'], true) && ($values[$code]->isNegative() || $values[$code]->isGreaterThan(1))) {
+                throw new DomainException($code === 'lambda'
+                    ? 'Fattore di perdita di rete fuori intervallo.'
+                    : 'Aliquota IVA domestica fuori intervallo.');
             }
         }
         $required = self::REQUIRED;

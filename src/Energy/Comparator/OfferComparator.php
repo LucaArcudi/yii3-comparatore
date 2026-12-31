@@ -11,6 +11,7 @@ use App\Energy\Offer\DomesticBill;
 use App\Energy\Offer\OfferPresenter;
 use App\Energy\Offer\OfferReader;
 use App\Energy\Offer\OfferSimulation;
+use App\Energy\Offer\PriceAnomaly;
 use App\Energy\Tariff\TariffRates;
 use App\Energy\Tariff\TariffReader;
 use App\Shared\Helpers\Translate;
@@ -29,6 +30,7 @@ final readonly class OfferComparator
         $pun = $input->simulation->toIndexPrice();
         $rates = $this->tariffs->forEdition($edition);
         $result = $this->reference($input, $profile, $pun, $rates, $versions);
+        $result->lossRate = $rates->values['lambda'] ?? null;
         $eligibility = new OfferEligibility($input, $town, $profile);
         $candidates = $this->offers->candidates($edition, $now, $input->customer, $input->priceType);
         foreach ($candidates as $row) {
@@ -85,8 +87,14 @@ final readonly class OfferComparator
             return new ComparatorResult(null, null);
         }
         if ($current->contract !== 'catalog') {
+            if ($current->contract === 'pun' && $pun !== null) {
+                $pun = $rates->punWithLosses($pun);
+            }
             $sales = $current->manualCost($profile, $pun);
             $bill = $input->customer === '01' && $sales !== null ? DomesticBill::calculate($rates, $profile, $sales) : null;
+            if ($sales !== null && ($current->unusualPrices($pun) || PriceAnomaly::annual($profile, $sales, $bill) !== null)) {
+                return new ComparatorResult(null, null, checkManualPrices: true);
+            }
             return new ComparatorResult($bill?->total ?? $sales, null, $bill);
         }
         $id = (int) $current->version;
@@ -98,7 +106,6 @@ final readonly class OfferComparator
         // Il contratto può essere fuori catalogo. I parametri sono invece quelli comuni alle alternative.
         $terms = OfferSimulation::fromVersion((string) $version['source_xml'], $rates);
         $quote = OfferQuote::calculate($terms, $profile, $pun, $input->choices[$id] ?? [], current: true);
-        $bill = $quote->estimate?->recurringBill();
-        return new ComparatorResult($bill?->total ?? $quote->estimate?->beforeDiscountsAndOneOffs(), $quote, $bill);
+        return new ComparatorResult($quote->estimate?->total, $quote, $quote->estimate?->bill);
     }
 }

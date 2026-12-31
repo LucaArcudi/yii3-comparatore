@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit;
 
+use App\Energy\Comparator\OfferQuote;
 use App\Energy\Inspection\ImpactSimulation;
 use App\Energy\Offer\ConsumptionProfile;
 use App\Energy\Offer\OfferSimulation;
@@ -37,6 +38,37 @@ final class EnergyTariffTest extends Unit
         $rates = (new TariffCsvReader())->read(self::FILE, $csv);
         self::assertTrue($rates->capacity()->multipliedBy(3)->isEqualTo('0.017698'));
         self::assertTrue($rates->dispatch()->plus($rates->capacity())->isEqualTo('0.016776'));
+    }
+
+    public function testOnlyPunCodesUseTheEditionLossFactorBeforeRounding(): void
+    {
+        $spread = EnergyXml::component('Prezzo', ['01' => '0.01']);
+        $pun = BigDecimal::of('0.1')->toBigRational()->dividedBy(3);
+        $rates = new TariffRates('2026-12-25', ['lambda' => BigDecimal::of('0.08')]);
+        foreach (['01', '08', '12', '05', '99'] as $code) {
+            $xml = EnergyXml::indexed('01', $spread, $code, '<ALTRO>PUN</ALTRO>');
+            $terms = OfferSimulation::fromVersion($xml, $rates);
+            $expected = in_array($code, ['05', '99'], true) ? 130 : 138;
+            $estimate = $terms->calculate($this->profile(3000), $pun);
+            self::assertTrue($estimate->total->isEqualTo($expected), $code);
+            self::assertSame($pun, $estimate->indexPrice);
+            $impact = ImpactSimulation::fromVersions($xml, $xml, $rates)->calculate($this->profile(3000), $pun);
+            self::assertTrue($impact->total->after->isEqualTo($expected), $code);
+        }
+    }
+
+    public function testMissingLossRateIsDifferentFromAPublishedZero(): void
+    {
+        $xml = EnergyXml::indexed('01', EnergyXml::component('Spread', ['01' => '0.01']));
+        $pun = BigDecimal::of('0.1');
+        $profile = $this->profile(3000);
+        $missing = OfferSimulation::fromVersion($xml, new TariffRates('2026-12-25', []));
+        self::assertSame(['losses', ''], $missing->exclusions['losses']);
+        self::assertNull(OfferQuote::calculate($missing, $profile, $pun, [])->estimate);
+        $zero = new TariffRates('2026-12-25', ['lambda' => BigDecimal::zero()]);
+        $terms = OfferSimulation::fromVersion($xml, $zero);
+        self::assertSame([], $terms->exclusions);
+        self::assertTrue(OfferQuote::calculate($terms, $profile, $pun, [])->estimate->total->isEqualTo(330));
     }
 
     public function testDomesticDispatchAndCommercialFeesAreNotChargedTwice(): void
@@ -95,8 +127,8 @@ final class EnergyTariffTest extends Unit
             $offer = OfferSimulation::fromVersion($xml, $this->rates());
             $amounts[] = $offer->calculate($this->profile(3000, ['custom' => 'extra']), BigDecimal::of('0.1'))->total;
         }
-        self::assertTrue($amounts[0]->isEqualTo('792.303'));
-        self::assertTrue($amounts[1]->isEqualTo('783.987'));
+        self::assertTrue($amounts[0]->isEqualTo('822.303'));
+        self::assertTrue($amounts[1]->isEqualTo('813.987'));
         self::assertTrue($amounts[0]->minus($amounts[1])->isEqualTo('8.316'));
     }
 
@@ -295,6 +327,8 @@ final class EnergyTariffTest extends Unit
         $csv = $this->csv();
         foreach ([
             '', str_replace('cpty_mrkt_2', 'x', $csv), str_replace('0.003765', 'x', $csv), $csv . "\nmsd,0.1,duplicate",
+            $csv . "\nlambda,0,duplicate", str_replace('lambda,0.100000', 'lambda,-0.01', $csv),
+            str_replace('lambda,0.100000', 'lambda,10', $csv),
             $csv . "\nuc3,0,duplicate", str_replace('iva_c,0.100000', 'iva_c,10', $csv),
         ] as $invalid) {
             try {

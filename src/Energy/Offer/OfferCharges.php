@@ -84,6 +84,10 @@ final readonly class OfferCharges
                 continue;
             }
             if (isset($tariffs->supplements[$parameter])) {
+                if ($tariffs->capacitySeriesChanged) {
+                    $errors[$code] = ['tariff_quarter', $code];
+                    continue;
+                }
                 $supplements[] = strtoupper($parameter . ' (' . $tariffs->supplements[$parameter] . ')');
             }
             $rates[$code] = $rate;

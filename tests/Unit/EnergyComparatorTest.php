@@ -110,9 +110,10 @@ final class EnergyComparatorTest extends Unit
         $quote = OfferQuote::calculate($other, $input->profile(), $input->simulation->toIndexPrice(), []);
         self::assertTrue($quote->unsupported);
         self::assertNull($quote->estimate);
-        $pun = OfferSimulation::fromVersion(EnergyXml::indexed('01', $price));
+        $tariffs = new TariffRates('2026-12-25', ['lambda' => BigDecimal::of('0.1')]);
+        $pun = OfferSimulation::fromVersion(EnergyXml::indexed('01', $price), $tariffs);
         self::assertNull(OfferQuote::calculate($pun, $input->profile(), null, [])->estimate);
-        self::assertTrue(OfferQuote::calculate($pun, $input->profile(), $input->simulation->toIndexPrice(), [])->estimate?->total->isEqualTo(390));
+        self::assertTrue(OfferQuote::calculate($pun, $input->profile(), $input->simulation->toIndexPrice(), [])->estimate?->total->isEqualTo(426));
     }
 
     public function testStandardGreenCanCoverEnergyButOptionalEnergyPricesRequireSelectionForRanking(): void

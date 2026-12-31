@@ -90,7 +90,7 @@ final class EnergyDomesticBillTest extends Unit
         self::assertTrue($estimate->monthlyAverage()->isEqualTo('33.15'));
         self::assertTrue($estimate->total->minus($estimates->without->total)->isEqualTo('105.6'));
         self::assertNull(OfferQuote::calculate($terms, $profile, null, [])->estimate);
-        $choice = [array_key_first($terms->options()->fixedFees) => '1'];
+        $choice = [array_key_first($terms->options()->chargesToCheck) => '1'];
         self::assertEquals($estimate, OfferQuote::calculate($terms, $profile, null, $choice)->estimate);
 
         $changed = array_map(BigDecimal::of(...), [
@@ -179,7 +179,7 @@ final class EnergyDomesticBillTest extends Unit
         $comparison = ImpactSimulation::fromVersions($indexed, $indexed, $rates);
         self::assertNull($comparison->calculate($profile)->currentBill);
         $pun = BigDecimal::of('0.1');
-        self::assertTrue($comparison->calculate($profile, $pun)->currentBill->sales->isEqualTo('154.2'));
+        self::assertTrue($comparison->calculate($profile, $pun)->currentBill->sales->isEqualTo('159.34'));
         self::assertNull(OfferSimulation::fromVersion(EnergyXml::tariff('01', $price), $rates)->calculate($profile)->bill);
     }
 

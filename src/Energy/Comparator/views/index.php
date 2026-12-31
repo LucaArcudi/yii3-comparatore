@@ -167,6 +167,7 @@ $fields .= Html::tag('fieldset', TextInput::render(
     name: 'indexPrice',
     label: Translate::t('PUN / indice (€/kWh)'),
     value: $simulation->indexPrice,
+    hint: Translate::t('Inserisci il PUN di mercato senza perdite.'),
     inputAttributes: ['inputmode' => 'decimal', 'pattern' => SimulationInput::INDEX_PATTERN, 'required' => true],
     validationErrors: $errors['indexPrice'] ?? [],
     validated: $validated,
