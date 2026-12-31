@@ -27,6 +27,57 @@ final readonly class ImportLogRepository
         return $log;
     }
 
+    /** @param list<PriceChange> $changes */
+    public function savePrices(int $logId, array $changes): void
+    {
+        foreach (array_chunk($changes, 400) as $batch) {
+            $rows = [];
+            foreach ($batch as $change) {
+                $rows[] = [
+                    'import_log_id' => $logId,
+                    'reference_date' => $change->referenceDate,
+                    'parameter_code' => $change->code,
+                    'operation' => $change->previousAmount === null ? 'new' : 'changed',
+                    'previous_amount' => $change->previousAmount === null ? null : (string) $change->previousAmount,
+                    'amount' => (string) $change->amount,
+                    'previous_source' => $change->previousSource,
+                    'source' => $change->source,
+                ];
+            }
+            $this->db->createCommand()->insertBatch('{{%energy_import_price_change}}', $rows)->execute();
+        }
+    }
+
+    /** @param array<array-key, MunicipalityChange> $changes */
+    public function saveMunicipalities(int $logId, array $changes): void
+    {
+        foreach (array_chunk($changes, 400, true) as $batch) {
+            $rows = [];
+            foreach ($batch as $code => $change) {
+                $before = $change->previous;
+                $after = $change->current;
+                $rows[] = [
+                    'import_log_id' => $logId,
+                    'code' => (string) $code,
+                    'operation' => $change->operation,
+                    'previous_name' => $before?->name,
+                    'previous_province_code' => $before?->provinceCode,
+                    'previous_province_name' => $before?->provinceName,
+                    'previous_province_abbr' => $before?->provinceAbbr,
+                    'previous_region_code' => $before?->regionCode,
+                    'previous_region_name' => $before?->regionName,
+                    'name' => $after?->name,
+                    'province_code' => $after?->provinceCode,
+                    'province_name' => $after?->provinceName,
+                    'province_abbr' => $after?->provinceAbbr,
+                    'region_code' => $after?->regionCode,
+                    'region_name' => $after?->regionName,
+                ];
+            }
+            $this->db->createCommand()->insertBatch('{{%energy_import_municipality_change}}', $rows)->execute();
+        }
+    }
+
     public function finish(ImportLogEntity $log): void
     {
         $log->stampUpdated(null);

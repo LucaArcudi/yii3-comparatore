@@ -17,7 +17,7 @@ final readonly class MarketPriceReader
     /** @param array<string, string> $filters */
     public function getIndex(array $filters = [], string $sort = '-month_start'): QueryDataReader
     {
-        $query = $this->punQuery()->select(['month_start', 'eur_per_kwh', 'updated_at', 'import_log_id']);
+        $query = $this->punQuery()->select(['month_start', 'eur_per_kwh', 'updated_at']);
         if (isset($filters['from'])) {
             $query->andWhere(['>=', 'month_start', $filters['from'] . '-01']);
         }

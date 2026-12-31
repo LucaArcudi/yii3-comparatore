@@ -33,7 +33,7 @@ $this->setTitle((string) ($row['after_name'] ?? $row['before_name']));
 $this->setParameter('pageIcon', 'fa-solid fa-code-compare');
 $this->setParameter('breadcrumbs', [
     ['label' => Translate::t('Dashboard'), 'url' => '/'],
-    ['label' => Translate::t('Confronto offerte'), 'url' => $backUrl],
+    ['label' => Translate::t('Variazioni offerte'), 'url' => $backUrl],
     ['label' => $this->getTitle()],
 ]);
 $this->setParameter('pageActions', BackButton::render($backUrl));
@@ -52,7 +52,7 @@ foreach (['before', 'after'] as $side) {
 }
 
 echo Detail::render(
-    title: Translate::t('Confronto offerte') . ' · ' . $from . ' → ' . $to,
+    title: Translate::t('Variazioni offerte') . ' · ' . $from . ' → ' . $to,
     data: $data,
     variant: 'info',
     fields: [

@@ -13,9 +13,7 @@ use Yiisoft\View\WebView;
  * @var WebView $this
  * @var array<string, mixed> $data
  * @var string $backUrl
- * @var string $currentUrl
  * @var string|null $edition
- * @var int|null $logId
  */
 
 $this->setTitle(Translate::t('Catalogo del {date}', ['date' => $data['edition_date']]));
@@ -29,9 +27,6 @@ $this->setParameter('breadcrumbs', [
 $actions = BackButton::render($backUrl);
 if ($edition !== null) {
     $actions .= Html::a(Translate::t('Vedi offerte'), '/energy/offer?edition=' . rawurlencode($edition), ['class' => 'btn btn-primary']);
-}
-if ($logId !== null && parse_url($backUrl, PHP_URL_PATH) !== '/energy/import-log/view/' . $logId) {
-    $actions .= Html::a(Translate::t('Vedi log'), '/energy/import-log/view/' . $logId . '?_return=' . rawurlencode($currentUrl), ['class' => 'btn btn-outline-primary']);
 }
 $this->setParameter('pageActions', (string) Html::div($actions, ['class' => 'app-page-actions'])->encode(false));
 

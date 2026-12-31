@@ -41,7 +41,10 @@ final readonly class ImportLogReader
 
     public function getView(int $id): ?array
     {
-        $row = (new Query($this->db))->from('{{%energy_import_log}}')->where(['id' => $id])->one();
+        $row = (new Query($this->db))->from(['l' => '{{%energy_import_log}}'])
+            ->leftJoin(['c' => '{{%energy_catalog}}'], 'c.id = l.catalog_id')
+            ->select(['l.*', 'c.edition_date'])
+            ->where(['l.id' => $id])->one();
 
         return is_array($row) ? $row : null;
     }

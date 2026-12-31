@@ -7,6 +7,7 @@ namespace App\Energy\Tariff;
 use App\Energy\Catalog\OfferPortal;
 use App\Energy\ImportLog\ImportLogEntity;
 use App\Energy\ImportLog\ImportLogRepository;
+use App\Energy\ImportLog\PriceChange;
 use App\Shared\Services\HttpDownloader;
 use DomainException;
 use Throwable;
@@ -108,6 +109,7 @@ final readonly class TariffImporter
         if (array_diff_key($current->values, $rates->values) !== []) {
             throw new DomainException('Il CSV perde parametri già acquisiti per la stessa edizione.');
         }
+        $changes = [];
         foreach ($rates->values as $code => $value) {
             $source = $rates->supplements[$code] ?? TariffEntity::PORTAL;
             $new = !isset($current->values[$code]);
@@ -117,12 +119,21 @@ final readonly class TariffImporter
                 continue;
             }
             $this->repository->save(new TariffEntity($rates->editionDate, $code, $value, $source, (int) $log->id), $new);
+            $changes[] = new PriceChange(
+                $rates->editionDate,
+                $code,
+                $value,
+                $current->values[$code] ?? null,
+                $source,
+                $new ? null : ($current->supplements[$code] ?? TariffEntity::PORTAL),
+            );
             if ($new) {
                 $log->new++;
             } else {
                 $log->changed++;
             }
         }
+        $this->logs->savePrices((int) $log->id, $changes);
         $log->status = $log->unchanged === $log->read ? ImportLogEntity::SKIPPED : ImportLogEntity::IMPORTED;
         $log->message = sprintf('Tariffe %s. Nuove %d, rettificate %d, invariate %d.', $rates->editionDate, $log->new, $log->changed, $log->unchanged);
         foreach ($rates->supplements as $code => $source) {

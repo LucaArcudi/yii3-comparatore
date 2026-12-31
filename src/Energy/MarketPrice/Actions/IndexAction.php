@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Energy\MarketPrice\Actions;
 
-use App\Energy\ImportLog\ImportLogPolicy;
 use App\Energy\MarketPrice\MarketPriceFilter;
 use App\Energy\MarketPrice\MarketPricePolicy;
 use App\Energy\MarketPrice\MarketPriceReader;
@@ -22,7 +21,6 @@ final readonly class IndexAction
         private MarketPriceReader $reader,
         private MarketPriceFilter $filter,
         private MarketPricePolicy $policy,
-        private ImportLogPolicy $logs,
         private WebActionService $webAction,
     ) {
         $this->viewRenderer = $viewRenderer->withViewPath('@src/Energy/MarketPrice/views');
@@ -41,8 +39,6 @@ final readonly class IndexAction
             'filters' => $filters,
             'filterRules' => $this->filter->getRules(),
             'gridUrlCreator' => $this->webAction->gridUrlCreator('energy/market-price/index', $filters),
-            'currentUrl' => $this->webAction->rememberCurrent('energy.market-price.index', $request),
-            'canViewLog' => $this->logs->canView(),
         ]);
     }
 }

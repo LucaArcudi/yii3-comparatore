@@ -7,6 +7,7 @@ namespace App\Energy\MarketPrice;
 use App\Energy\Catalog\OfferPortal;
 use App\Energy\ImportLog\ImportLogEntity;
 use App\Energy\ImportLog\ImportLogRepository;
+use App\Energy\ImportLog\PriceChange;
 use Brick\Math\BigDecimal;
 use DomainException;
 use Throwable;
@@ -81,6 +82,7 @@ final readonly class PunImporter
         if (array_diff_key($current, $prices) !== []) {
             throw new DomainException('Il CSV non comprende tutti i mesi già importati.');
         }
+        $changes = [];
         foreach ($prices as $month => $value) {
             $price = new MarketPriceEntity($month . '-01', $value, (int) $log->id);
             if (!isset($current[$month])) {
@@ -91,8 +93,16 @@ final readonly class PunImporter
                 $log->changed++;
             } else {
                 $log->unchanged++;
+                continue;
             }
+            $changes[] = new PriceChange(
+                $price->monthStart,
+                MarketPriceEntity::PUN,
+                $value,
+                $current[$month] ?? null,
+            );
         }
+        $this->logs->savePrices((int) $log->id, $changes);
         $log->status = $log->unchanged === $log->read ? ImportLogEntity::SKIPPED : ImportLogEntity::IMPORTED;
         $log->message = sprintf(
             'PUN da %s a %s. Mensilità nuove %d, rettificate %d, invariate %d.',

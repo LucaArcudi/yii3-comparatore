@@ -39,7 +39,7 @@ $this->setTitle(Translate::t('Comparatore'));
 $this->setParameter('pageIcon', 'fa-solid fa-ranking-star');
 $this->setParameter('breadcrumbs', [
     ['label' => Translate::t('Dashboard'), 'url' => '/'],
-    ['label' => Translate::t('Energy')],
+    ['label' => Translate::t('Analisi')],
     ['label' => $this->getTitle()],
 ]);
 

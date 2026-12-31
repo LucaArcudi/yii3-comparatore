@@ -120,6 +120,12 @@ html {
     padding: 1rem 1.25rem;
 }
 
+/* Durante l'animazione anche la sezione che contiene la card ha un livello proprio. */
+.app-main__inner > :has(.app-multi-select.is-open, .app-form-input--date.is-open) {
+    position: relative;
+    z-index: 20;
+}
+
 .app-admin-card:has(.app-multi-select.is-open),
 .app-admin-card:has(.app-form-input--date.is-open) {
     overflow: visible;
@@ -2268,6 +2274,22 @@ html {
 .app-task-view__meta-value {
     color: #343a40;
     font-weight: 700;
+}
+
+/* La barra fissa usa lo spazio disponibile sotto l'intestazione anche su mobile. */
+.fixed-sidebar .app-sidebar {
+    height: 100dvh;
+}
+
+/* ArchitectUI forza l'overflow e la posizione assoluta quando il menu ridotto si espande. */
+.fixed-sidebar .app-sidebar .scrollbar-sidebar,
+.fixed-sidebar.closed-sidebar:not(.sidebar-mobile-open) .app-sidebar .scrollbar-sidebar {
+    height: auto;
+    min-height: 0;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    overscroll-behavior-y: contain;
+    position: static;
 }
 
 .app-sidebar__separator {

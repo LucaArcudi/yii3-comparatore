@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Energy\Municipality;
 
 use Yiisoft\Db\Connection\ConnectionInterface;
-use Yiisoft\Db\Query\Query;
 
 final readonly class MunicipalityRepository
 {
@@ -23,16 +22,6 @@ final readonly class MunicipalityRepository
         $this->db->createCommand(
             "SELECT RELEASE_LOCK(CONCAT('energy:istat:', LEFT(DATABASE(), 50)))",
         )->queryScalar();
-    }
-
-    /** @return array<array-key,true> */
-    public function retired(): array
-    {
-        /** @var list<string> $codes */
-        $codes = (new Query($this->db))->from('{{%energy_municipality}}')
-            ->select(['code'])->where(['active' => 0])->column();
-
-        return array_fill_keys($codes, true);
     }
 
     /** @param list<MunicipalityEntity> $new */

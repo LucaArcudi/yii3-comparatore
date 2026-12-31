@@ -5,12 +5,39 @@ declare(strict_types=1);
 namespace App\Energy\Municipality;
 
 use App\Energy\ImportLog\ImportLogEntity;
+use Yiisoft\Data\Db\QueryDataReader;
+use Yiisoft\Data\Reader\Sort;
 use Yiisoft\Db\Connection\ConnectionInterface;
 use Yiisoft\Db\Query\Query;
 
 final readonly class MunicipalityReader
 {
     public function __construct(private ConnectionInterface $db) {}
+
+    /** @param array<string,string> $filters */
+    public function getIndex(array $filters = []): QueryDataReader
+    {
+        $query = $this->municipalities()->addSelect(['active', 'updated_at']);
+        if (isset($filters['municipality'])) {
+            $query->andWhere(['like', ctype_digit($filters['municipality']) ? 'code' : 'name', $filters['municipality']]);
+        }
+        if (isset($filters['province'])) {
+            $value = $filters['province'];
+            $query->andWhere(mb_strlen($value) === 2 ? ['province_abbr' => $value] : ['like', 'province_name', $value]);
+        }
+        if (isset($filters['region'])) {
+            $query->andWhere(['like', 'region_name', $filters['region']]);
+        }
+        if (isset($filters['active'])) {
+            $query->andWhere(['active' => (int) $filters['active']]);
+        }
+
+        return new QueryDataReader(
+            query: $query,
+            sort: Sort::only(['code', 'name', 'province_name', 'province_abbr', 'region_name', 'active', 'updated_at'])
+                ->withOrderString('name,code'),
+        );
+    }
 
     public function latestCheck(): ?string
     {
@@ -41,11 +68,11 @@ final readonly class MunicipalityReader
     }
 
     /** @return array<array-key, MunicipalityEntity> */
-    public function active(): array
+    public function byActivity(bool $active): array
     {
         $current = [];
         /** @var array $row */
-        foreach ($this->municipalities()->where(['active' => 1])->all() as $row) {
+        foreach ($this->municipalities()->where(['active' => (int) $active])->all() as $row) {
             $entity = $this->entity($row);
             $current[$entity->code] = $entity;
         }

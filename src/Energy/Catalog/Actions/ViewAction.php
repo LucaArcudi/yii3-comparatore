@@ -4,11 +4,10 @@ declare(strict_types=1);
 
 namespace App\Energy\Catalog\Actions;
 
-use App\Energy\ImportLog\ImportLogPolicy;
-use App\Energy\Offer\OfferPolicy;
 use App\Energy\Catalog\CatalogPolicy;
 use App\Energy\Catalog\CatalogPresenter;
 use App\Energy\Catalog\CatalogReader;
+use App\Energy\Offer\OfferPolicy;
 use App\Shared\Services\WebActionService;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -24,7 +23,6 @@ final readonly class ViewAction
         private CatalogReader $reader,
         private CatalogPolicy $policy,
         private OfferPolicy $offers,
-        private ImportLogPolicy $logs,
         private WebActionService $webAction,
     ) {
         $this->viewRenderer = $viewRenderer->withViewPath('@src/Energy/Catalog/views');
@@ -44,9 +42,7 @@ final readonly class ViewAction
         return $this->viewRenderer->render('view', [
             'data' => (new CatalogPresenter($row))->toDetailArray(),
             'edition' => $this->offers->canAccess() ? $row['edition_date'] : null,
-            'logId' => $this->logs->canView() ? $row['log_id'] : null,
             'backUrl' => $navigation->backUrl,
-            'currentUrl' => $navigation->currentUrl,
         ]);
     }
 }

@@ -23,6 +23,65 @@ final readonly class ImportLogPresenter
         ];
     }
 
+    public static function title(?string $type): string
+    {
+        return $type === null
+            ? Translate::t('Log importazioni')
+            : Translate::t('Importazioni Energy') . ' · ' . self::types()[$type];
+    }
+
+    /** @return array<string,string> */
+    public static function counters(?string $type): array
+    {
+        $read = match ($type) {
+            ImportLogEntity::CATALOG => Translate::t('Offerte lette'),
+            ImportLogEntity::PUN => Translate::t('Mensilità lette'),
+            ImportLogEntity::TARIFF => Translate::t('Tariffe lette'),
+            ImportLogEntity::ISTAT => Translate::t('Comuni letti'),
+            default => Translate::t('Lette'),
+        };
+        if ($type === ImportLogEntity::ISTAT) {
+            return [
+                'read' => $read,
+                'new' => Translate::t('Nuovi'),
+                'changed' => Translate::t('Modificati'),
+                'unchanged' => Translate::t('Invariati'),
+                'removed' => Translate::t('Cessati'),
+                'returned' => Translate::t('Riattivati'),
+            ];
+        }
+
+        return [
+            'read' => $read,
+            'new' => Translate::t('Nuove'),
+            'changed' => in_array($type, [ImportLogEntity::PUN, ImportLogEntity::TARIFF], true)
+                ? Translate::t('Rettificate') : Translate::t('Modificate'),
+            'unchanged' => Translate::t('Invariate'),
+            'removed' => Translate::t('Uscite'),
+            'returned' => Translate::t('Rientrate'),
+        ];
+    }
+
+    /** @return array<string,string> */
+    public static function operations(string $type): array
+    {
+        return match ($type) {
+            ImportLogEntity::CATALOG => [
+                'new' => Translate::t('Nuova'),
+                'changed' => Translate::t('Modificata'),
+                'removed' => Translate::t('Uscita'),
+                'returned' => Translate::t('Rientrata'),
+            ],
+            ImportLogEntity::ISTAT => [
+                'new' => Translate::t('Nuovo'),
+                'changed' => Translate::t('Modificato'),
+                'removed' => Translate::t('Cessato'),
+                'returned' => Translate::t('Riattivato'),
+            ],
+            default => ['new' => Translate::t('Nuova'), 'changed' => Translate::t('Rettificata')],
+        };
+    }
+
     public static function statuses(): array
     {
         return [

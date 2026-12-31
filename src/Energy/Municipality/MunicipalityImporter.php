@@ -6,6 +6,7 @@ namespace App\Energy\Municipality;
 
 use App\Energy\ImportLog\ImportLogEntity;
 use App\Energy\ImportLog\ImportLogRepository;
+use App\Energy\ImportLog\MunicipalityChange;
 use App\Shared\Services\HttpDownloader;
 use DomainException;
 use Throwable;
@@ -81,29 +82,37 @@ final readonly class MunicipalityImporter
     /** @param array<array-key, MunicipalityEntity> $towns */
     private function save(array $towns, ImportLogEntity $log): void
     {
-        $current = $this->reader->active();
-        $retired = $this->repository->retired();
+        $current = $this->reader->byActivity(true);
+        $retired = $this->reader->byActivity(false);
         $removed = array_diff_key($current, $towns);
         if (count($removed) * 10 > count($current)) {
             throw new DomainException('Oltre il 10% dei codici ISTAT scomparirebbe. Verifica il file nazionale.');
         }
         $new = [];
+        $changes = [];
         $id = (int) $log->id;
         foreach ($towns as $code => $town) {
             if (isset($retired[$code])) {
+                $changes[$code] = new MunicipalityChange('returned', $retired[$code], $town);
                 $log->returned++;
                 $this->repository->update($town, $id);
             } elseif (!isset($current[$code])) {
+                $changes[$code] = new MunicipalityChange('new', null, $town);
                 $new[] = $town;
             } elseif ($current[$code] == $town) {
                 $log->unchanged++;
             } else {
+                $changes[$code] = new MunicipalityChange('changed', $current[$code], $town);
                 $log->changed++;
                 $this->repository->update($town, $id);
             }
         }
+        foreach ($removed as $code => $town) {
+            $changes[$code] = new MunicipalityChange('removed', $town, null);
+        }
         $this->repository->insert($new, $id);
         $this->repository->retire(array_column($removed, 'code'), $id);
+        $this->logs->saveMunicipalities($id, $changes);
         $log->new = count($new);
         $log->removed = count($removed);
         $log->status = $log->unchanged === $log->read && $removed === [] ? ImportLogEntity::SKIPPED : ImportLogEntity::IMPORTED;

@@ -72,7 +72,7 @@ comune. Per esempio, per Firenze i codici sono `09`, `048` e `048017`.
 La colonna B contiene l’unità sovracomunale statistica, che per Firenze vale
 `248`. Si usano anche denominazioni e sigla automobilistica per distinguere gli omonimi.
 
-**Energy → Log importazioni → Comuni ISTAT** mostra ogni tentativo, il file,
+**Importazioni → Comuni ISTAT** mostra ogni tentativo, il file,
 l’impronta e i conteggi. Un comune cessato diventa inattivo e può essere
 riattivato. La struttura del foglio, le celle, i codici univoci e la sequenza
 delle righe sono controllati prima della scrittura. Come protezione da file
@@ -112,9 +112,10 @@ perde mesi già acquisiti interrompono l'importazione. Il registro conserva
 l'errore e i prezzi precedenti restano disponibili.
 
 Ogni esecuzione confronta tutte le mensilità. Una transazione inserisce i mesi
-nuovi e aggiorna quelli rettificati senza riscrivere gli invariati. Ogni prezzo
-rimanda al log dell'ultima modifica. Il log riporta nome, impronta del CSV,
-periodo e conteggi. Un import senza modifiche termina con esito `skipped`.
+nuovi e aggiorna quelli rettificati senza riscrivere gli invariati. Il database
+conserva per ogni prezzo il riferimento all’ultima modifica.
+In **Importazioni → Storico PUN** trovi il nome e l’impronta del CSV,
+il periodo e i conteggi. Un import senza modifiche termina con esito `skipped`.
 Un blocco MySQL impedisce due import PUN simultanei senza bloccare i cataloghi.
 
 ### Cron in produzione
@@ -137,7 +138,7 @@ portale ha pubblicato nuovi dati o rettifiche.
 30 7 * * * cd /opt/yii3-comparatore && /usr/bin/docker compose --env-file .env.prod -f docker/prod/compose.yml -f docker/prod/compose.local.yml exec -T app ./yii energy:import-pun
 ```
 
-In **Energy → Log importazioni** seleziona **Tipo importazione → Storico PUN**.
+Apri **Importazioni → Storico PUN**.
 Verifica l'esito, il periodo e i conteggi nel dettaglio. In caso di errore
 puoi ripetere lo stesso comando. Il cron di `energy:import` resta invariato.
 
@@ -153,8 +154,8 @@ docker compose exec -T app ./yii energy:import-tariffs
 Il comando scarica dal [Portale Offerte](https://www.ilportaleofferte.it/portaleOfferte/it/open-data.page)
 il CSV **Offerte Mercato Libero → Elettrico → Parametri** per l’ultima edizione,
 per le date senza parametri e per quelle senza PD, PPE, `lambda` o uno dei 16 valori
-per la [bolletta domestica](#bolletta-domestica). Controlla **Energy → Log
-importazioni → Tariffe elettriche**. Ogni data ha un log e una transazione.
+per la [bolletta domestica](#bolletta-domestica). Controlla
+**Importazioni → Tariffe elettriche**. Ogni data ha un log e una transazione.
 Il codice di uscita è 1 se almeno un import fallisce. Si possono ritentare le
 date mancanti con lo stesso comando. Un’esecuzione senza cataloghi lo segnala
 e termina senza scaricare dati.
@@ -239,7 +240,8 @@ Lascia il cron senza questa opzione per mantenere l’aggiornamento automatico.
 
 ## Consultazione
 
-Dal menu **Energy** puoi consultare i dati già importati in MySQL. Le pagine
+Dal menu **Dati** puoi consultare i dati già importati in MySQL.
+In **Analisi** trovi **Comparatore** e **Variazioni offerte**. Le pagine
 sono di sola lettura. I parametri vengono letti dalla stessa base MySQL
 senza chiamate di rete durante la simulazione. Si applicano i permessi della
 scheda aperta. Lo storico PUN mantiene il proprio permesso.
@@ -254,9 +256,11 @@ italiano. Edizioni e orari di validità commerciale restano quelli della fonte.
 | Cataloghi | `/energy/catalog` | `ENERGY_CATALOG` |
 | Offerte | `/energy/offer` | `ENERGY_OFFER` |
 | Comparatore | `/energy/comparator` | `ENERGY_COMPARATOR` |
-| Confronto offerte | `/energy/inspection` | `ENERGY_INSPECTION` |
+| Variazioni offerte | `/energy/inspection` | `ENERGY_INSPECTION` |
 | Storico PUN | `/energy/market-price` | `ENERGY_MARKET_PRICE` |
-| Log importazioni | `/energy/import-log` | `ENERGY_IMPORT_LOG` |
+| Tariffe elettriche | `/energy/tariff` | `ENERGY_TARIFF` |
+| Comuni ISTAT | `/energy/municipality` | `ENERGY_MUNICIPALITY` |
+| Registro generale | `/energy/import-log` | `ENERGY_IMPORT_LOG` |
 
 La migrazione `M202612260001EnergyPermissions` assegna ad `ADMIN` i sei permessi
 di cataloghi, offerte e log. `M202612260002EnergyInspectionPermissions` aggiunge
@@ -264,15 +268,15 @@ di cataloghi, offerte e log. `M202612260002EnergyInspectionPermissions` aggiunge
 La migrazione `M202612270001EnergyMarketPrice` assegna ad `ADMIN` il permesso
 `ENERGY_MARKET_PRICE_ACCESS` per la griglia PUN e l'utilizzo dello storico
 nel simulatore. Nella griglia puoi filtrare per mese iniziale e finale
-inclusi. Il collegamento al log richiede i permessi di dettaglio
-delle importazioni.
+inclusi.
+
 Per abilitare un altro ruolo, assegna il permesso con suffisso `_ACCESS` per
 il menu e la griglia. Per aprire il dettaglio serve anche `_VIEW_ALL`.
 Per esempio, per consultare i prezzi servono `ENERGY_OFFER_ACCESS` e
 `ENERGY_OFFER_VIEW_ALL`. I collegamenti tra sezioni rispettano i permessi
 della destinazione.
 
-1. In **Cataloghi** apri un’edizione e scegli **Vedi offerte**. La griglia
+1. In **Dati → Cataloghi** apri un’edizione e scegli **Vedi offerte**. La griglia
    include anche le offerte rimaste invariate da edizioni precedenti.
 2. Entrando direttamente in **Offerte** trovi le offerte presenti nell’ultima
    edizione. In **Filtri** puoi scegliere un’altra edizione, tutti i codici
@@ -286,13 +290,61 @@ della destinazione.
    prezzi per fascia, scaglioni e sconti. In **Storico versioni** seleziona
    una riga per vedere i dati di quella versione. **Indietro** riapre la
    griglia con filtri, ordinamento e pagina di partenza.
-5. In **Log importazioni** filtra per tipo, data di esecuzione, nome file o esito.
-   Il dettaglio riporta i contatori, il messaggio e, quando disponibile, il
-   collegamento al catalogo. I tentativi saltati restano nel log.
+5. In **Tariffe elettriche** cerca i valori per edizione, parametro o fonte.
+   Gli importi mantengono la precisione del CSV. IVA e perdite di rete sono
+   coefficienti, ad esempio 0,1 equivale al 10%.
+6. In **Comuni ISTAT** cerca per codice o nome, provincia o sigla, regione e
+   stato. La griglia comprende anche i comuni cessati. Il comparatore continua
+   a proporre solo i comuni attivi.
 
-## Confronto offerte
+Le griglie di storico PUN, tariffe e comuni mostrano i valori e la data
+dell’ultima modifica. Per esaminare le esecuzioni apri la voce corrispondente
+in **Importazioni**.
 
-Apri **Energy → Confronto offerte**. La pagina propone le ultime due edizioni
+## Importazioni
+
+Ogni voce del menu apre una griglia di esecuzioni filtrabile per giorno
+italiano, file ed esito. Apri una riga per verificare orari, messaggio,
+impronta, contatori e variazioni. Puoi filtrare anche le variazioni e
+ritornare alla pagina di partenza. Il registro generale resta accessibile
+direttamente da `/energy/import-log`. Restano validi gli indirizzi dei vecchi dettagli.
+
+| Report | Percorso | Dettaglio delle variazioni |
+|---|---|---|
+| Offerte | `/energy/import-log/catalog` | Codice, ingresso, modifica, uscita o rientro e collegamenti alle versioni disponibili |
+| Storico PUN | `/energy/import-log/pun` | Mese, prezzo precedente e prezzo importato in €/kWh |
+| Tariffe elettriche | `/energy/import-log/tariff` | Data dell’edizione, parametro, unità, valori e fonti prima e dopo la rettifica |
+| Comuni ISTAT | `/energy/import-log/istat` | Codice, ingresso, modifica, cessazione o riattivazione con denominazione, provincia e regione |
+
+Il registro richiede `ENERGY_IMPORT_LOG_ACCESS` e il dettaglio richiede
+anche `ENERGY_IMPORT_LOG_VIEW_ALL`. Le variazioni sono visibili a chi può
+consultare la griglia dei dati corrispondenti. L'apertura delle versioni
+richiede anche `ENERGY_OFFER_VIEW_ALL`. Con `ENERGY_CATALOG_ACCESS` puoi aprire
+**Dati → Cataloghi** anche dal pulsante **Cataloghi** in **Dati → Offerte**.
+Più tentativi di importazione possono riguardare la stessa edizione.
+
+La migrazione `M202612310001EnergyImportReports` assegna ad `ADMIN` i permessi
+`ENERGY_TARIFF_ACCESS` e `ENERGY_MUNICIPALITY_ACCESS`. Per gli altri ruoli
+assegnali solo a chi deve consultare i relativi dati. Restano invariati i
+permessi di simulazioni e comparatore, i comandi e i cron.
+
+Le variazioni delle offerte si ricavano dalle versioni aperte e chiuse in
+ciascuna edizione. Il conteggio delle modifiche comprende anche i cambiamenti
+testuali. Per il PUN, le tariffe e i comuni, ogni nuova esecuzione salva le
+variazioni nella stessa transazione dei dati e dei contatori. Una rettifica
+può cambiare la sola fonte. Le righe invariate sono contate una volta e
+non vengono duplicate. Un tentativo saltato o fallito conserva il proprio
+log senza ripetere le variazioni di un import precedente.
+
+Per i log precedenti alla migrazione, **Dati recuperati** mostra i valori
+ancora associati a quell'esecuzione tramite `import_log_id`. L'avviso indica
+quante righe sono state recuperate sul totale originale, anche se il valore
+è zero. I dati già sovrascritti restano sconosciuti. La migrazione conserva
+queste righe anche se un'importazione successiva le rettifica.
+
+## Variazioni offerte
+
+Apri **Analisi → Variazioni offerte**. La pagina propone le ultime due edizioni
 importate. Per confrontare date anche distanti scegli prima l’edizione più
 vecchia, poi la più recente e premi **Confronta**. Puoi riaprire la stessa
 coppia tramite un link come `/energy/inspection?from=2026-12-18&to=2026-12-25`.
@@ -335,7 +387,7 @@ Il comando di importazione e la sua pianificazione rimangono invariati.
 
 ## Comparatore
 
-Apri **Energy → Comparatore**. La migrazione `M202612290001EnergyComparator`
+Apri **Analisi → Comparatore**. La migrazione `M202612290001EnergyComparator`
 assegna `ENERGY_COMPARATOR_ACCESS` ad `ADMIN`. Lo stesso permesso protegge
 la ricerca dei comuni. Per accedere allo storico PUN serve anche
 `ENERGY_MARKET_PRICE_ACCESS`. Per aprire le schede e cercare il contratto
@@ -444,7 +496,7 @@ Un testo diverso resta visibile nel confronto XML anche quando non cambia il cal
 
 ### Stima di una singola offerta
 
-Apri **Energy → Offerte**, scegli l’offerta e premi **Simulazione economica**
+Apri **Dati → Offerte**, scegli l’offerta e premi **Simulazione economica**
 in alto nella scheda. Basta un solo catalogo. Per usare condizioni precedenti
 apri prima la versione desiderata in **Storico versioni**. Il modulo mantiene
 la versione visualizzata anche se nel frattempo viene importato un altro catalogo.
@@ -473,7 +525,7 @@ bastano i dati già importati e i permessi indicati.
 
 ### Confronto tra due edizioni
 
-Nel dettaglio di **Confronto offerte**, se lo stesso codice compare in entrambe
+Nel dettaglio di **Variazioni offerte**, se lo stesso codice compare in entrambe
 le edizioni, puoi stimare quanto cambia la spesa annua applicando le due
 versioni allo stesso profilo. Le date selezionano le condizioni da simulare.
 La distanza tra i cataloghi non cambia il periodo di calcolo.
@@ -534,7 +586,7 @@ consulta la [verifica su offerte e fatture](energy-validation.md).
 Per le offerte elettriche con `TIPO_CLIENTE=01`, indica **residenza**, **potenza
 impegnata** e consumi annui. `DOMESTICO_RESIDENTE` è un requisito di adesione
 del venditore. La residenza usata per il calcolo viene dal profilo.
-In **Offerte** e **Confronto offerte** puoi lasciare incompleto il profilo,
+In **Offerte** e **Variazioni offerte** puoi lasciare incompleto il profilo,
 se i prezzi e i limiti lo consentono. In quel caso si vedono solo le voci
 disponibili con un avviso di stima parziale. Le stime parziali e le quote
 ancora da verificare non partecipano alla classifica domestica.
@@ -659,7 +711,7 @@ un risparmio fino alla conferma.
   sospeso il contratto attuale da catalogo, restano visibili le alternative
   in classifica. Il risparmio si calcola solo dopo la verifica. Entrambe
   le ipotesi del contratto attuale escludono bonus e costi una tantum.
-- In **Offerte** e **Confronto offerte** la scelta precede il riepilogo
+- In **Offerte** e **Variazioni offerte** la scelta precede il riepilogo
   definitivo. Nel confronto vale per entrambe le edizioni. Si controllano
   separatamente le voci confrontabili di ciascuna edizione. Una rinomina
   univoca mostra entrambi i nomi. Le voci senza corrispondenza o con più
@@ -863,7 +915,7 @@ Le prime quattro modalità valgono anche per la singola offerta.
 | Ultimo mese | Ultimo PUN mensile importato. Predefinita se non ci sono dodici mesi consecutivi. |
 | Periodo personalizzato | Media dei mesi tra i due estremi inclusi. Un solo mese è valido. Un intervallo invertito o incompleto è rifiutato. |
 | Valore manuale | Valore annuo ipotizzato per il PUN o per l'indice previsto dal contratto. |
-| Solo variazioni | Disponibile solo in **Confronto offerte**. Mostra le differenze delle voci del venditore in euro, senza totali o percentuali. |
+| Solo variazioni | Disponibile solo in **Variazioni offerte**. Mostra le differenze delle voci del venditore in euro, senza totali o percentuali. |
 
 Per `IDX_PREZZO_ENERGIA` valgono le codifiche del SII (§7.1, pp. 53–54).
 
@@ -951,6 +1003,8 @@ Con un PUN di **0,100 €/kWh** e `lambda` pari a **0,10**, il PUN applicato
 | `energy_tariff` | Edizione, parametro elettrico, valore, fonte e log dell’ultima modifica |
 | `energy_municipality` | Codice e nome del comune, provincia, sigla, regione, stato attivo e log dell’ultima modifica |
 | `energy_import_log` | Tipo di importazione, orari, esito, file, impronta, contatori e messaggio |
+| `energy_import_price_change` | Mese PUN o edizione tariffaria, parametro, valori e fonti della variazione per log |
+| `energy_import_municipality_change` | Codice ISTAT, operazione e anagrafica prima e dopo la variazione per log |
 
 Una versione compare a partire da `from_catalog_id` e fino **escluso**
 `until_catalog_id`. Un valore finale nullo indica che la versione è ancora

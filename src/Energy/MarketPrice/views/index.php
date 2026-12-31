@@ -5,7 +5,6 @@ declare(strict_types=1);
 use App\Energy\MarketPrice\MarketPricePresenter;
 use App\Shared\Helpers\AppTime;
 use App\Shared\Helpers\Translate;
-use App\Shared\Widgets\Crud\CrudActions;
 use App\Shared\Widgets\DataView\Grid;
 use App\Shared\Widgets\Filters\FilterModal;
 use Yiisoft\Data\Db\QueryDataReader;
@@ -20,8 +19,6 @@ use Yiisoft\View\WebView;
  * @var array<string, string> $filters
  * @var array<string, array> $filterRules
  * @var callable $gridUrlCreator
- * @var string $currentUrl
- * @var bool $canViewLog
  */
 
 $this->setTitle(Translate::t('Storico PUN'));
@@ -82,16 +79,6 @@ echo Grid::render(
             property: 'updated_at',
             header: Translate::t('Ultima modifica'),
             content: static fn(array $row): string => AppTime::formatLocal((string) $row['updated_at']),
-        ),
-        new DataColumn(
-            header: Translate::t('Azioni'),
-            withSorting: false,
-            visible: $canViewLog,
-            content: static fn(array $row): string => CrudActions::viewLink(
-                '/energy/import-log/view/' . (int) $row['import_log_id'] . '?_return=' . rawurlencode($currentUrl),
-                label: Translate::t('Apri log'),
-            ),
-            encodeContent: false,
         ),
     ],
 );

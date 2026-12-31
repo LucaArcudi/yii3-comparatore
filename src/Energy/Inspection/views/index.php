@@ -26,12 +26,12 @@ use Yiisoft\View\WebView;
  * @var bool $canView
  */
 
-$this->setTitle(Translate::t('Confronto offerte'));
+$this->setTitle(Translate::t('Variazioni offerte'));
 $this->setParameter('pageIcon', 'fa-solid fa-code-compare');
 $this->setParameter('breadcrumbs', [
     ['label' => Translate::t('Dashboard'), 'url' => '/'],
-    ['label' => Translate::t('Energy')],
-    ['label' => Translate::t('Confronto offerte')],
+    ['label' => Translate::t('Analisi')],
+    ['label' => $this->getTitle()],
 ]);
 
 if (count($editions) < 2) {

@@ -14,6 +14,7 @@ use App\Energy\Catalog\CatalogRepository;
 use App\Energy\Catalog\CatalogXmlReader;
 use App\Energy\ImportLog\ImportLogEntity;
 use App\Energy\ImportLog\ImportLogRepository;
+use App\Energy\ImportLog\MunicipalityChange;
 use App\Energy\Inspection\InspectionPolicy;
 use App\Energy\MarketPrice\PunImporter;
 use App\Energy\Municipality\MunicipalityEntity;
@@ -30,7 +31,9 @@ use App\Energy\Tariff\TariffRepository;
 use App\Environment;
 use App\Tests\Support\Data\EnergyXml;
 use Brick\Math\BigDecimal;
+use Codeception\Attribute\Examples;
 use Codeception\Attribute\Group;
+use Codeception\Example;
 use HttpSoft\Message\ServerRequest;
 use SimpleXMLElement;
 use Yiisoft\Csrf\CsrfTokenInterface;
@@ -76,6 +79,14 @@ final class EnergyConsultationCest
         assertSame(403, $response->getStatusCode());
     }
 
+    public function offerAccessAloneDoesNotGrantCatalogAccess(): void
+    {
+        $this->loginForOffersOnly();
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: '/energy/catalog'));
+        assertSame(403, $response->getStatusCode());
+        assertStringNotContainsString('href="/energy/catalog"', (string) $response->getBody());
+    }
+
     public function punHistoryAndItsMenuItemRequireAccess(): void
     {
         $this->login();
@@ -87,7 +98,7 @@ final class EnergyConsultationCest
     public function punHistoryUsesTheGridAndPreservesFiltersAndOrder(): void
     {
         $this->login('ADMIN');
-        $log = $this->importPun();
+        $this->importPun();
         $query = ['from' => '2023-11', 'to' => '2024-11', 'sort' => 'month_start'];
         $response = $this->runner->runAndGetResponse(new ServerRequest(
             uri: '/energy/market-price?' . http_build_query($query),
@@ -101,7 +112,8 @@ final class EnergyConsultationCest
         assertStringContainsString('0,09', $html);
         assertStringNotContainsString('0,21', $html);
         assertStringContainsString('/energy/market-price?from=2023-11&amp;to=2024-11&amp;sort=month_start&amp;page=2', $html);
-        assertStringContainsString("/energy/import-log/view/$log?_return=", $html);
+        assertStringNotContainsString('/energy/import-log/pun/view/', $html);
+        assertStringNotContainsString('>Azioni<', $html);
         assertStringNotContainsString('display=cards', $html);
     }
 
@@ -118,6 +130,293 @@ final class EnergyConsultationCest
         $html = (string) $response->getBody();
         assertStringContainsString('pun.csv', $html);
         assertStringNotContainsString('daily-catalog.xml', $html);
+    }
+
+    public function dedicatedLogListKeepsItsTypeWhenFilteringAndPaging(): void
+    {
+        $this->login('ADMIN');
+        $this->importPun();
+        for ($i = 1; $i <= 6; $i++) {
+            $this->createImportLog("daily-$i.xml", '2024-01-02 07:15:00');
+        }
+        $query = ['import_type' => 'pun', 'status' => 'imported', 'sort' => 'file_name'];
+        $response = $this->runner->runAndGetResponse(new ServerRequest(
+            uri: '/energy/import-log/catalog?' . http_build_query($query),
+            queryParams: $query,
+        ));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Importazioni Energy · Offerte', $html);
+        assertStringContainsString('daily-1.xml', $html);
+        assertStringNotContainsString('pun.csv', $html);
+        assertStringNotContainsString('name="import_type"', $html);
+        assertStringContainsString('/energy/import-log/catalog?status=imported&amp;sort=file_name&amp;page=2', $html);
+        assertStringContainsString('/energy/import-log/catalog/view/', $html);
+    }
+
+    #[Examples(type: ImportLogEntity::CATALOG)]
+    #[Examples(type: ImportLogEntity::PUN)]
+    #[Examples(type: ImportLogEntity::TARIFF)]
+    #[Examples(type: ImportLogEntity::ISTAT)]
+    public function dedicatedImportListsKeepReportLinksWithoutExtraButtons(Example $example): void
+    {
+        $this->login('ADMIN');
+        $type = (string) $example['type'];
+        $log = $this->runner->getContainer()->get(ImportLogRepository::class)->start($type);
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: "/energy/import-log/$type"));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString("/energy/import-log/$type/view/$log->id?_return=", $html);
+        assertStringNotContainsString('href="/energy/import-log"', $html);
+        assertStringNotContainsString('Tutte le importazioni', $html);
+        // Il collegamento ai cataloghi resta nel menu Dati.
+        assertSame(1, substr_count($html, 'href="/energy/catalog"'));
+    }
+
+    public function logFromAnotherReportIsNotFound(): void
+    {
+        $this->login('ADMIN');
+        $log = $this->importPun();
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: "/energy/import-log/istat/view/$log"));
+        assertSame(404, $response->getStatusCode());
+    }
+
+    public function reportRequiresLogAccessBeforeLookingUpTheId(): void
+    {
+        $this->loginForOffersOnly();
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: '/energy/import-log/catalog/view/99999'));
+        assertSame(403, $response->getStatusCode());
+    }
+
+    public function logListPermissionAloneDoesNotExposeReportLinks(): void
+    {
+        $container = $this->runner->getContainer();
+        $permission = $container->get(ConnectionInterface::class)->createCommand(
+            "SELECT id FROM core_permission WHERE code = 'ENERGY_IMPORT_LOG_ACCESS'",
+        )->queryScalar();
+        $container->get(RoleRepository::class)->createWithPermissions(
+            new RoleEntity(name: 'Test import log list', code: 'TEST_IMPORT_LIST'),
+            [(int) $permission],
+        );
+        $this->login('TEST_IMPORT_LIST');
+        $this->importPun();
+        $this->createImportLog('daily-catalog.xml', '2024-01-02 07:15:00');
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: '/energy/import-log/pun'));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('pun.csv', $html);
+        assertStringNotContainsString('daily-catalog.xml', $html);
+        assertStringNotContainsString('/energy/import-log/pun/view/', $html);
+        assertStringNotContainsString('href="/energy/market-price"', $html);
+    }
+
+    public function logPermissionsAloneDoNotDisclosePunPrices(): void
+    {
+        $container = $this->runner->getContainer();
+        $permissions = $container->get(ConnectionInterface::class)->createCommand(
+            "SELECT id FROM core_permission WHERE code IN ('ENERGY_IMPORT_LOG_ACCESS', 'ENERGY_IMPORT_LOG_VIEW_ALL')",
+        )->queryColumn();
+        $container->get(RoleRepository::class)->createWithPermissions(
+            new RoleEntity(name: 'Test import logs', code: 'TEST_IMPORT_LOGS'),
+            array_map('intval', $permissions),
+        );
+        $this->login('TEST_IMPORT_LOGS');
+        $log = $this->importPun();
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: "/energy/import-log/pun/view/$log"));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Mensilità lette', $html);
+        assertStringContainsString('serve l’accesso ai dati corrispondenti', $html);
+        assertStringNotContainsString('0,21', $html);
+        assertStringNotContainsString('href="/energy/market-price"', $html);
+        assertStringNotContainsString('href="/energy/tariff"', $html);
+        assertStringNotContainsString('href="/energy/municipality"', $html);
+    }
+
+    public function catalogReportLinksBothVersionsAndKeepsTheEdition(): void
+    {
+        $this->login('ADMIN');
+        [$id, $versions] = $this->createVersions([
+            EnergyXml::tariff('01', EnergyXml::component('Energia', ['01' => '0.12'])),
+            EnergyXml::tariff('01', EnergyXml::component('Energia', ['01' => '0.20'])),
+        ]);
+        $container = $this->runner->getContainer();
+        $logs = $container->get(ImportLogRepository::class);
+        $log = $logs->start();
+        $log->catalogId = $container->get(CatalogRepository::class)->findByDate('2001-02-02')?->id;
+        $log->read = $log->changed = 1;
+        $log->status = ImportLogEntity::IMPORTED;
+        $logs->finish($log);
+        $query = ['operation' => 'changed', '_return' => '/energy/import-log/catalog?page=2'];
+        $response = $this->runner->runAndGetResponse(new ServerRequest(
+            uri: "/energy/import-log/catalog/view/$log->id?" . http_build_query($query),
+            queryParams: $query,
+        ));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Variazioni delle offerte', $html);
+        assertStringContainsString("/energy/offer/view/$id?version=$versions[0]&amp;_return=", $html);
+        assertStringContainsString("/energy/offer/view/$id?version=$versions[1]&amp;edition=2001-02-02", $html);
+        assertStringContainsString('href="/energy/import-log/catalog?page=2"', $html);
+    }
+
+    public function punReportShowsOnlyTheSelectedMonth(): void
+    {
+        $this->login('ADMIN');
+        $log = $this->importPun();
+        $response = $this->runner->runAndGetResponse(new ServerRequest(
+            uri: "/energy/import-log/pun/view/$log?search=2024-11",
+            queryParams: ['search' => '2024-11'],
+        ));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Mensilità PUN nuove o rettificate', $html);
+        assertStringContainsString('11/2024', $html);
+        assertStringContainsString('0,21', $html);
+        assertStringNotContainsString('0,09', $html);
+    }
+
+    public function oldReportDistinguishesRecoveredValuesFromOriginalCounts(): void
+    {
+        $this->login('ADMIN');
+        $container = $this->runner->getContainer();
+        $logs = $container->get(ImportLogRepository::class);
+        $log = $logs->start(ImportLogEntity::PUN);
+        $log->read = $log->changed = 2;
+        $log->status = ImportLogEntity::IMPORTED;
+        $logs->finish($log);
+        $container->get(ConnectionInterface::class)->createCommand()->insert('{{%energy_import_price_change}}', [
+            'import_log_id' => $log->id,
+            'reference_date' => '2024-01-01',
+            'parameter_code' => 'PUN',
+            'operation' => 'recorded',
+            'amount' => '0.15123',
+        ])->execute();
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: "/energy/import-log/pun/view/$log->id"));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('righe recuperate (1 su 2)', $html);
+        assertStringContainsString('0,15123', $html);
+        assertStringNotContainsString('Prima (€/kWh)', $html);
+        assertStringNotContainsString('name="operation"', $html);
+    }
+
+    public function checkingTheSameCatalogDoesNotRepeatItsChanges(): void
+    {
+        $this->login('ADMIN');
+        $this->createInspection();
+        $container = $this->runner->getContainer();
+        $logs = $container->get(ImportLogRepository::class);
+        $log = $logs->start();
+        $log->catalogId = $container->get(CatalogRepository::class)->findByDate('2001-02-02')?->id;
+        $log->status = ImportLogEntity::SKIPPED;
+        $logs->finish($log);
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: "/energy/import-log/catalog/view/$log->id"));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Nessuna variazione registrata', $html);
+        assertStringNotContainsString('TEST-HISTORY', $html);
+    }
+
+    public function tariffGridFiltersByDayCodeAndSource(): void
+    {
+        $this->login('ADMIN');
+        $this->importTariffs('20261225', '41.180000');
+        $query = ['edition_date' => '2026-12-25', 'parameter_code' => 'ppe', 'source' => 'sen'];
+        $response = $this->runner->runAndGetResponse(new ServerRequest(
+            uri: '/energy/tariff?' . http_build_query($query),
+            queryParams: $query,
+        ));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Parametri per edizione', $html);
+        assertStringContainsString('-0,01027', $html);
+        assertStringNotContainsString('41,18', $html);
+        assertStringNotContainsString('/energy/import-log/tariff/view/', $html);
+        assertStringNotContainsString('>Azioni<', $html);
+    }
+
+    public function tariffReportKeepsTheFilteredListOnTheNextPage(): void
+    {
+        $this->login('ADMIN');
+        $log = $this->importTariffs('20261225', '41.180000');
+        $return = '/energy/import-log/tariff?status=imported&page=2';
+        $query = ['operation' => 'new', 'sort' => '-amount', '_return' => $return];
+        $path = "/energy/import-log/tariff/view/$log";
+        $response = $this->runner->runAndGetResponse(new ServerRequest(
+            uri: $path . '?' . http_build_query($query),
+            queryParams: $query,
+        ));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString($path . '?operation=new&amp;sort=-amount&amp;page=2&amp;_return=' . rawurlencode($return), $html);
+        assertStringContainsString('href="/energy/import-log/tariff?status=imported&amp;page=2"', $html);
+        assertStringContainsString('name="_return"', $html);
+    }
+
+    public function tariffReportShowsOnlyChangedParametersWithPreviousValues(): void
+    {
+        $this->login('ADMIN');
+        $this->importTariffs('20261225', '41.180000');
+        $log = $this->importTariffs('20261225', '45.987654');
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: "/energy/import-log/tariff/view/$log"));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('PCV_C', $html);
+        assertStringContainsString('41,18', $html);
+        assertStringContainsString('45,987654', $html);
+        assertStringContainsString('Fonte precedente', $html);
+        assertStringNotContainsString('CDISPD', $html);
+    }
+
+    public function municipalityListShowsIstatCodesWithoutImportLinks(): void
+    {
+        $this->login('ADMIN');
+        $this->comparatorData();
+        $query = ['municipality' => '048017', 'province' => 'FI', 'active' => '1'];
+        $response = $this->runner->runAndGetResponse(new ServerRequest(
+            uri: '/energy/municipality?' . http_build_query($query),
+            queryParams: $query,
+        ));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Anagrafica dei comuni', $html);
+        assertStringContainsString('Firenze', $html);
+        assertStringContainsString('Toscana', $html);
+        assertStringContainsString('048017', $html);
+        assertStringNotContainsString('/energy/import-log/istat/view/', $html);
+        assertStringNotContainsString('>Azioni<', $html);
+    }
+
+    public function istatReportEscapesNamesAndKeepsLeadingZeros(): void
+    {
+        $this->login('ADMIN');
+        $logs = $this->runner->getContainer()->get(ImportLogRepository::class);
+        $log = $logs->start(ImportLogEntity::ISTAT);
+        $log->read = $log->new = 1;
+        $log->status = ImportLogEntity::IMPORTED;
+        $town = new MunicipalityEntity('048017', 'Firenze <script>', '048', 'Firenze', 'FI', '09', 'Toscana');
+        $logs->saveMunicipalities((int) $log->id, [$town->code => new MunicipalityChange('new', null, $town)]);
+        $logs->finish($log);
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: "/energy/import-log/istat/view/$log->id"));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Variazioni dei comuni ISTAT', $html);
+        assertStringContainsString('048017', $html);
+        assertStringContainsString('Firenze &lt;script&gt;', $html);
+        assertStringNotContainsString('Firenze <script>', $html);
+    }
+
+    public function tariffGridRequiresItsOwnPermission(): void
+    {
+        $this->loginForOffersOnly();
+        assertSame(403, $this->runner->runAndGetResponse(new ServerRequest(uri: '/energy/tariff'))->getStatusCode());
+    }
+
+    public function municipalityGridRequiresItsOwnPermission(): void
+    {
+        $this->loginForComparatorOnly();
+        assertSame(403, $this->runner->runAndGetResponse(new ServerRequest(uri: '/energy/municipality'))->getStatusCode());
     }
 
     public function punImportDetailCountsMonthsWithoutCatalogMovements(): void
@@ -207,6 +506,26 @@ final class EnergyConsultationCest
         assertStringContainsString('/energy/catalog/view/', $html);
         assertStringContainsString('app-admin-grid__table', $html);
         assertStringNotContainsString('display=cards', $html);
+    }
+
+    public function catalogDetailLinksToOffersWithoutOpeningTheImportLog(): void
+    {
+        $this->login('ADMIN');
+        $container = $this->runner->getContainer();
+        $id = $container->get(CatalogRepository::class)->create(new CatalogEntity('2001-02-01', 'daily.xml', str_repeat('a', 64)));
+        $logs = $container->get(ImportLogRepository::class);
+        $log = $logs->start();
+        $log->catalogId = $id;
+        $log->status = ImportLogEntity::IMPORTED;
+        $log->read = 1;
+        $logs->finish($log);
+
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: "/energy/catalog/view/$id"));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('href="/energy/offer?edition=2001-02-01"', $html);
+        assertStringNotContainsString('Vedi log', $html);
+        assertStringNotContainsString('/energy/import-log/catalog/view/', $html);
     }
 
     public function adminGetsNotFoundForAnInvalidVersion(): void
@@ -1391,6 +1710,7 @@ final class EnergyConsultationCest
         $response = $this->runner->runAndGetResponse(new ServerRequest(uri: '/energy/inspection'));
         assertSame(200, $response->getStatusCode());
         $html = (string) $response->getBody();
+        assertStringContainsString('<title>Variazioni offerte</title>', $html);
         assertStringContainsString('Da verificare · 1', $html);
         assertStringContainsString('app-admin-grid__table', $html);
         assertStringContainsString('TEST-HISTORY', $html);
@@ -1414,6 +1734,7 @@ final class EnergyConsultationCest
         ));
         assertSame(200, $response->getStatusCode());
         $html = (string) $response->getBody();
+        assertStringContainsString('Variazioni offerte · 01/02/2001 → 02/02/2001', $html);
         assertStringContainsString('0,175120 €/kWh', $html);
         assertStringContainsString('0,192632 €/kWh', $html);
         assertStringContainsString('+0,017512 €/kWh', $html);
