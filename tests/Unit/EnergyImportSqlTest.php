@@ -42,13 +42,12 @@ use Symfony\Component\Console\Tester\CommandTester;
 use Yiisoft\Cache\ArrayCache;
 use Yiisoft\Db\Cache\SchemaCache;
 use Yiisoft\Db\Connection\ConnectionInterface;
-use Yiisoft\Db\Transaction\TransactionInterface;
 
 #[Group('database')]
 final class EnergyImportSqlTest extends Unit
 {
     private ConnectionInterface $db;
-    private TransactionInterface $transaction;
+    private ?ConnectionInterface $lockConnection = null;
     private CatalogImporter $importer;
     private string $directory;
 
@@ -57,7 +56,7 @@ final class EnergyImportSqlTest extends Unit
         $this->directory = sys_get_temp_dir() . '/energy-' . bin2hex(random_bytes(6));
         mkdir($this->directory);
         $this->db = $this->connection();
-        $this->transaction = $this->db->beginTransaction();
+        $this->db->beginTransaction();
         $this->importer = new CatalogImporter(
             $this->db,
             new CatalogRepository($this->db),
@@ -71,8 +70,13 @@ final class EnergyImportSqlTest extends Unit
 
     protected function _after(): void
     {
-        if (isset($this->transaction)) {
-            $this->transaction->rollBack();
+        if (isset($this->db)) {
+            try {
+                $this->db->getTransaction()?->rollBack();
+            } finally {
+                $this->db->close();
+                $this->lockConnection?->close();
+            }
         }
         foreach ([...glob($this->directory . '/*.xml'), ...glob($this->directory . '/*.csv'), ...glob($this->directory . '/*.xlsx')] as $path) {
             unlink($path);
@@ -302,7 +306,8 @@ final class EnergyImportSqlTest extends Unit
 
     public function testSecondConnectionCannotImportWhileTheLockIsHeld(): void
     {
-        $other = new CatalogRepository($this->connection());
+        $this->lockConnection = $this->connection();
+        $other = new CatalogRepository($this->lockConnection);
         self::assertTrue($other->acquireLock());
         try {
             $file = $this->file('20261218', EnergyXml::catalog(EnergyXml::offer('00001')));
@@ -371,7 +376,8 @@ final class EnergyImportSqlTest extends Unit
 
     public function testConcurrentPunImportsAreLoggedAndCanBeRetried(): void
     {
-        $other = new MarketPriceRepository($this->connection());
+        $this->lockConnection = $this->connection();
+        $other = new MarketPriceRepository($this->lockConnection);
         $file = __DIR__ . '/../Support/Data/pun.csv';
         self::assertTrue($other->acquireLock());
         try {

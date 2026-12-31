@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Corretta la chiusura delle connessioni MySQL nei test per evitare l’errore intermittente `Too many connections` in CI.
 - Rimossi i pulsanti **Tutte le importazioni** e **Cataloghi** dagli elenchi delle importazioni. Rimossi i collegamenti ai log dal dettaglio dei cataloghi e dalle griglie di PUN, tariffe e comuni.
 - Corretto il menu laterale fisso su schermi bassi e dispositivi mobili. La lista delle opzioni resta sopra la griglia successiva anche durante l’animazione di ingresso.
 - Riorganizzato il menu in **Analisi**, **Dati** e **Importazioni**. In **Dati**, **Cataloghi** precede **Offerte**. Aggiunti [report separati](docs/energy-import.md#importazioni) per offerte, PUN, tariffe e comuni ISTAT e griglie per consultare tariffe e comuni. La migrazione `M202612310001EnergyImportReports` assegna i nuovi permessi ad `ADMIN` e recupera i valori ancora associati ai log. I nuovi import conservano le rettifiche e le variazioni anagrafiche. Cron invariati.

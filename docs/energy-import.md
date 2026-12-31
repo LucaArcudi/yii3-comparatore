@@ -1081,3 +1081,8 @@ offerta e `make test Unit EnergySimulationTest` per il confronto. Per le griglie
 il modulo di simulazione e i permessi esegui
 `make test Unit EnergyConsultationTest` e `make test Functional EnergyConsultationCest`.
 Le prove funzionali usano ruoli e dati temporanei in transazione.
+
+Per eseguire il gruppo di test MySQL della CI usa `make test -- -g database --no-colors`.
+Ogni test MySQL di Energy annulla la transazione e chiude le connessioni che ha aperto,
+compresa l’eventuale seconda connessione per le prove di concorrenza.
+Il solo rollback lascia aperta la sessione MySQL.

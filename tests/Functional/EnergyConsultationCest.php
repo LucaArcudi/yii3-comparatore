@@ -38,7 +38,6 @@ use HttpSoft\Message\ServerRequest;
 use SimpleXMLElement;
 use Yiisoft\Csrf\CsrfTokenInterface;
 use Yiisoft\Db\Connection\ConnectionInterface;
-use Yiisoft\Db\Transaction\TransactionInterface;
 use Yiisoft\Session\SessionInterface;
 use Yiisoft\User\CurrentUser;
 use Yiisoft\Yii\Runner\Http\HttpApplicationRunner;
@@ -52,17 +51,26 @@ use function PHPUnit\Framework\assertTrue;
 final class EnergyConsultationCest
 {
     private HttpApplicationRunner $runner;
-    private TransactionInterface $transaction;
+    private ConnectionInterface $db;
 
     public function _before(): void
     {
         $this->runner = new HttpApplicationRunner(rootPath: dirname(__DIR__, 2), environment: Environment::appEnv());
-        $this->transaction = $this->runner->getContainer()->get(ConnectionInterface::class)->beginTransaction();
+        $this->db = $this->runner->getContainer()->get(ConnectionInterface::class);
+        $this->db->beginTransaction();
     }
 
     public function _after(): void
     {
-        $this->transaction->rollBack();
+        if (!isset($this->db)) {
+            return;
+        }
+
+        try {
+            $this->db->getTransaction()?->rollBack();
+        } finally {
+            $this->db->close();
+        }
     }
 
     public function userWithoutPermissionsCannotAccessOffers(): void
