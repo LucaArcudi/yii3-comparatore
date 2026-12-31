@@ -13,7 +13,10 @@ final readonly class OfferCostLine
 {
     public BigDecimal $amount;
 
-    /** Il nome è nullo per la quota dell'indice, distinta dallo spread del venditore. */
+    /**
+     * Il nome è nullo per la quota dell'indice, distinta dallo spread del venditore.
+     * @param list<BigDecimal> $declaredRates Prezzi XML attivi prima della ponderazione.
+     */
     public function __construct(
         public ?string $component,
         public string $band,
@@ -23,6 +26,8 @@ final readonly class OfferCostLine
         public bool $weighted = false,
         public ?string $tariff = null,
         public ?BigDecimal $adjustedKwh = null,
+        public ?string $area = null,
+        public array $declaredRates = [],
     ) {
         $cost = match ($band) {
             OfferComponent::ANNUAL, OfferComponent::ONCE => $rate,

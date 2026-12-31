@@ -92,18 +92,18 @@ final class ComparatorPresenter
         $options = $quote->options;
         $preview = '';
         if ($quote->scenarios !== null) {
-            foreach (SimulationPresenter::scenarios($quote->scenarios, $current) as $label => $cost) {
+            foreach (SimulationPresenter::scenarios($quote->scenarios) as $label => $cost) {
                 $preview .= Html::div($label . ' · ' . $cost . ' / ' . Translate::t('anno'), ['class' => 'small fw-semibold']);
             }
         }
-        foreach ($options->fixedFees as $key => $fees) {
+        foreach (SimulationPresenter::decisionLabels($options, $this->input->profile(), $current) as $key => $label) {
             $fields .= Html::tag(
                 'label',
-                Html::encode(SimulationPresenter::fixedFeeLabel($fees, $this->input->profile()))
+                Html::encode($label)
                 . Html::select($prefix . '[' . $key . ']')->addAttributes([
                     'form' => 'energy-comparator', 'class' => 'form-select form-select-sm',
                 ])->prompt(Translate::t('Da verificare'))
-                    ->optionsData(SimulationPresenter::fixedFeeChoices())->value($selected[$key] ?? ''),
+                    ->optionsData(SimulationPresenter::decisionChoices(isset($options->discountsToCheck[$key])))->value($selected[$key] ?? ''),
                 ['class' => 'd-block mb-2 text-break'],
             )->encode(false);
         }

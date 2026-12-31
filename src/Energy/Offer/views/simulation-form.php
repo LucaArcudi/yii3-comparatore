@@ -3,10 +3,12 @@
 declare(strict_types=1);
 
 use App\Energy\Catalog\CatalogPresenter;
+use App\Energy\Inspection\ImpactSimulation;
 use App\Energy\MarketPrice\MarketPricePresenter;
 use App\Energy\MarketPrice\PunHistory;
 use App\Energy\Offer\ConsumptionProfile;
 use App\Energy\Offer\OfferIndex;
+use App\Energy\Offer\OfferSimulation;
 use App\Energy\Offer\SimulationInput;
 use App\Energy\Offer\SimulationPresenter;
 use App\Shared\Helpers\Translate;
@@ -20,7 +22,9 @@ use Yiisoft\Yii\View\Renderer\Csrf;
 /**
  * @var string $body
  * @var OfferIndex|null $index
+ * @var OfferSimulation|ImpactSimulation $simulation
  * @var bool $comparison
+ * @var list<string> $editions
  * @var SimulationInput $input
  * @var PunHistory|null $punHistory
  * @var array<string, list<string>> $errors
@@ -45,6 +49,9 @@ if ($index !== null) {
         $latest !== null => Translate::t('Puoi usare il PUN storico del Portale Offerte. La simulazione applica lo stesso valore a tutte le fasce di entrambe le versioni.'),
         default => Translate::t('Per stimare la spesa, inserisci la media annua dell’indice dell’offerta (codice {code}), ad esempio il PUN. La stessa media si applica a tutte le fasce di entrambe le versioni.', $params),
     };
+    if ($index->allowsPunHistory() && isset($simulation->tariffs->values['lambda'])) {
+        $hint .= ' ' . SimulationPresenter::punLosses($simulation->tariffs->values['lambda']);
+    }
     $body .= Html::div($hint, ['class' => 'mb-3']);
 }
 
@@ -123,25 +130,32 @@ if ($options->needsStartMonth) {
         validated: $validated,
     ), ['class' => 'col-12 col-lg-4'])->encode(false);
 }
-if ($options->fixedFees !== []) {
-    $hint = Translate::t('Verifica nelle condizioni del venditore se si applicano le quote fisse opzionali. Lascia «Da verificare» per vedere entrambe le ipotesi.');
+$labels = SimulationPresenter::decisionLabels($options, $profile, editions: $editions);
+if ($labels !== []) {
+    $hint = Translate::t('Controlla le condizioni del venditore. Con «Da verificare» vedrai due ipotesi se il prezzo base è disponibile.');
+    if ($options->discountsToCheck !== []) {
+        $hint .= ' ' . Translate::t('Verifica se lo sconto si aggiunge al prezzo o è già compreso.');
+    }
+    if ($options->energyChoices !== []) {
+        $hint .= ' ' . Translate::t('Seleziona almeno una voce a consumo.');
+    }
     if ($comparison) {
-        $hint .= ' ' . Translate::t('La scelta vale per entrambe le edizioni.');
+        $hint .= ' ' . Translate::t('Le scelte senza data valgono per entrambe le edizioni.');
     }
     $controls .= Html::div($hint, ['class' => 'col-12 mb-2']);
-    foreach ($options->fixedFees as $key => $fees) {
+    foreach ($labels as $key => $label) {
         $controls .= Html::div(SelectInput::render(
-            name: 'fixedFees[' . $key . ']',
-            label: SimulationPresenter::fixedFeeLabel($fees, $profile),
-            value: $input->fixedFees[$key] ?? '',
-            options: SimulationPresenter::fixedFeeChoices(),
+            name: 'decisions[' . $key . ']',
+            label: $label,
+            value: $input->decisions[$key] ?? '',
+            options: SimulationPresenter::decisionChoices(isset($options->discountsToCheck[$key])),
             prompt: Translate::t('Da verificare'),
-            validated: $validated && isset($input->fixedFees[$key]),
+            validated: $validated && isset($input->decisions[$key]),
         ), ['class' => 'col-12 col-lg-6 text-break'])->encode(false);
     }
 }
-if (isset($errors['fixedFees'])) {
-    $body .= Html::div($errors['fixedFees'][0], ['class' => 'alert alert-danger']);
+if (isset($errors['decisions'])) {
+    $body .= Html::div($errors['decisions'][0], ['class' => 'alert alert-danger']);
 }
 if ($options->conditions !== []) {
     $labels = SimulationPresenter::conditions($options);
@@ -156,7 +170,6 @@ if ($options->conditions !== []) {
         label: Translate::t('Opzioni e condizioni per gli sconti'),
         values: $input->conditions,
         options: $labels,
-        hint: $options->energyChoices !== [] ? Translate::t('Seleziona almeno una voce a consumo.') : null,
         placeholder: Translate::t('Nessuna condizione selezionata'),
         validationErrors: $errors['conditions'] ?? [],
         validated: $validated,
@@ -245,6 +258,7 @@ if ($manual) {
         name: 'indexPrice',
         label: $label,
         value: $input->indexPrice,
+        hint: $index?->allowsPunHistory() ? Translate::t('Inserisci il PUN di mercato senza perdite.') : null,
         placeholder: $latest === null && $comparison ? Translate::t('Facoltativo') : null,
         inputAttributes: [
             'aria-label' => $label,
@@ -275,7 +289,7 @@ $body .= Html::div(Translate::t('Inserisci i kWh annui per fascia senza separato
 $powerHint = match (true) {
     $options->domestic => Translate::t('Indica residenza e potenza impegnata per includere rete, oneri di sistema e imposte.'),
     $options->powerCharge => Translate::t('Usa i kW impegnati indicati in bolletta. La quota potenza del venditore si applica anche a consumi zero.'),
-    $options->powerChoices !== [] => Translate::t('Se scegli un’opzione con quota potenza, indica i kW impegnati.'),
+    $options->powerChoices !== [] => Translate::t('Indica i kW impegnati per includere o verificare una quota potenza.'),
     $options->needsPower() => Translate::t('La potenza serve a verificare i limiti dell’offerta. Le voci incluse non prevedono costi per kW.'),
     default => Translate::t('La potenza non incide sulle voci incluse in questa stima.'),
 };

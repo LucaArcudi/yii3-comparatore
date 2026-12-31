@@ -39,7 +39,7 @@ final readonly class OfferQuote
         $options = $terms->options();
         $reasons = SimulationPresenter::exclusions($terms);
         $unsupported = !$terms->canCalculate();
-        if ($terms->domestic && ($terms->domesticRates?->missingDomestic() !== [] || $profile->power === null || $profile->resident === null)) {
+        if ($terms->domestic && ($terms->tariffs?->missingDomestic() !== [] || $profile->power === null || $profile->resident === null)) {
             $reasons[] = Translate::t('Dati insufficienti per la bolletta domestica. Offerta esclusa dalla classifica.');
         }
         if ($terms->index !== null && !$terms->index->allowsPunHistory()) {
@@ -61,12 +61,15 @@ final readonly class OfferQuote
                 $conditions[] = $key;
             }
         }
-        // Il verde standard (06) può da solo coprire il consumo. Se il venditore indica anche
-        // prezzi energia (04) solo opzionali, la scelta va risolta prima di ordinare i totali.
-        if ($options->energyChoices !== [] && !array_intersect($options->energyChoices, $conditions)) {
-            $reasons[] = Translate::t('Seleziona almeno una voce a consumo.');
-        } elseif ($options->optionalEnergyPrices !== [] && !array_intersect($options->optionalEnergyPrices, $conditions)) {
-            $reasons[] = Translate::t('Il prezzo energia (04) è opzionale. Verifica quali voci coprono il consumo prima di confrontare la stima.');
+        $decisions = array_intersect_key($choices, $options->chargesToCheck + $options->discountsToCheck);
+        if ($profile->power === null && ($options->needsPower() || $options->needsOptionalPower($decisions, $conditions))) {
+            $reasons[] = Translate::t('Inserisci la potenza impegnata indicata in bolletta.');
+        }
+        $hasPrice = $options->hasEnergyPrice($decisions);
+        if (!$hasPrice) {
+            $reasons[] = $options->energyChoices !== []
+                ? Translate::t('Seleziona almeno una voce a consumo.')
+                : Translate::t('Il prezzo energia (04) è opzionale. Verifica quali voci coprono il consumo prima di confrontare la stima.');
         }
         $tariffs = [];
         foreach ($options->tariffChoices as $field => $allowed) {
@@ -86,25 +89,26 @@ final readonly class OfferQuote
             $conditions,
             $profile->startMonth,
             $tariffs,
-            array_intersect_key($choices, $options->fixedFees),
+            $decisions,
             $profile->resident,
         );
-        if ($reasons !== []) {
-            // Presenta tutte le scelte mancanti, anche quando il PUN o il prezzo a consumo impediscono le anteprime.
-            if (!$unsupported && $terms->fixedFees->pending($selectedProfile) !== []) {
-                $reasons[] = self::feeWarning();
-            }
+        $canPreview = $reasons === [];
+        $pending = $terms->review->pending($selectedProfile, $current);
+        $charges = array_intersect($pending, array_keys($options->chargesToCheck));
+        if ($charges !== [] && ($hasPrice || array_diff($charges, $options->energyChoices) !== [])) {
+            $reasons[] = Translate::t('Verifica quali componenti opzionali si applicano al contratto.');
+        }
+        if (array_intersect($pending, array_keys($options->discountsToCheck)) !== []) {
+            $reasons[] = Translate::t('Verifica se lo sconto si aggiunge al prezzo o è già compreso.');
+        }
+        if (!$canPreview) {
             return new self(null, $terms->descriptions, $options, $reasons, $unsupported);
         }
-        $estimate = $terms->calculate($selectedProfile, $terms->index === null ? null : $pun);
+        $estimate = $terms->calculate($selectedProfile, $terms->index === null ? null : $pun, recurring: $current);
+        array_push($reasons, ...SimulationPresenter::anomalies($estimate));
         if ($estimate instanceof OfferScenarios) {
-            return new self(null, $terms->descriptions, $options, [self::feeWarning()], false, $estimate);
+            return new self(null, $terms->descriptions, $options, $reasons, false, $estimate);
         }
-        return new self($estimate, $terms->descriptions, $options, [], false);
-    }
-
-    private static function feeWarning(): string
-    {
-        return Translate::t('Quota fissa di commercializzazione da verificare. Controlla se il venditore la applica.');
+        return new self($reasons === [] ? $estimate : null, $terms->descriptions, $options, $reasons, false);
     }
 }

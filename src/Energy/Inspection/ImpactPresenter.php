@@ -28,6 +28,25 @@ final class ImpactPresenter
         return $component === '' ? $message : $component . ' · ' . $message;
     }
 
+    /** @return list<string> */
+    public static function anomalies(ImpactResult|ImpactScenarios|null $impact, string $from, string $to): array
+    {
+        if ($impact instanceof ImpactScenarios) {
+            return array_values(array_unique([
+                ...self::anomalies($impact->without, $from, $to),
+                ...self::anomalies($impact->with, $from, $to),
+            ]));
+        }
+        $messages = [];
+        foreach ($impact?->previousAnomalies ?? [] as $issue) {
+            $messages[] = $from . ' · ' . SimulationPresenter::anomaly($issue);
+        }
+        foreach ($impact?->currentAnomalies ?? [] as $issue) {
+            $messages[] = $to . ' · ' . SimulationPresenter::anomaly($issue);
+        }
+        return $messages;
+    }
+
     /** @return array<string, string> */
     public static function summary(ImpactResult $impact, string $from, string $to, bool $differenceOnly): array
     {
@@ -86,8 +105,8 @@ final class ImpactPresenter
     {
         $values = [];
         foreach ([
-            Translate::t('Senza le quote da verificare') => $scenarios->without->total,
-            Translate::t('Con le quote da verificare') => $scenarios->with->total,
+            Translate::t('Senza le voci da verificare') => $scenarios->without->total,
+            Translate::t('Con le voci da verificare') => $scenarios->with->total,
         ] as $label => $total) {
             $costs = $differenceOnly ? '' : SimulationPresenter::money($total->before) . ' → ' . SimulationPresenter::money($total->after) . ' · ';
             $values[$label] = $costs . Translate::t('Differenza annua') . ' ' . SimulationPresenter::money($total->difference(), signed: true);

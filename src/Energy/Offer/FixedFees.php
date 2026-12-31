@@ -51,7 +51,7 @@ final readonly class FixedFees
         }
         $pending = [];
         foreach ($this->options as $key => $fee) {
-            if ($profile->fixedFeeChoice($key) === null && self::positive($fee, $profile)) {
+            if ($profile->decision($key) === null && self::positive($fee, $profile)) {
                 $pending[] = $key;
             }
         }

@@ -30,6 +30,7 @@ $differenceOnly = false;
 $index = $simulation->index;
 $canCalculate = $simulation->canCalculate();
 $messages = SimulationPresenter::exclusions($simulation);
+$anomalies = SimulationPresenter::anomalies($estimate);
 $summary = match (true) {
     $estimate instanceof OfferScenarios => SimulationPresenter::scenarios($estimate),
     $estimate instanceof OfferEstimate => SimulationPresenter::summary($estimate),
@@ -47,7 +48,7 @@ require __DIR__ . '/simulation-body.php';
         title: Translate::t('Simulazione economica'),
         body: $body,
         subtitle: $estimate === null && $errors === [] && $canCalculate ? Translate::t('Profilo di consumo annuale di esempio, modificabile.') : null,
-        tools: SimulationPresenter::badge($canCalculate, $messages !== [], pending: $estimate instanceof OfferScenarios),
+        tools: SimulationPresenter::badge($canCalculate, $messages !== [], pending: $estimate instanceof OfferScenarios || $anomalies !== []),
         variant: 'primary',
         icon: 'fa-solid fa-calculator',
         footer: $estimate === null ? null : SimulationPresenter::scope($bill !== null),

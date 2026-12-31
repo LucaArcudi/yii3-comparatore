@@ -18,12 +18,14 @@ final class ComparatorResult
     /** @var array<string,int> */
     public array $excluded = [];
     public int $cheaper = 0;
+    public ?BigDecimal $lossRate = null;
 
     public function __construct(
         public readonly ?BigDecimal $reference,
         public readonly ?OfferQuote $current,
         public readonly ?DomesticBill $referenceBill = null,
         public readonly bool $missingDomesticRates = false,
+        public readonly bool $checkManualPrices = false,
     ) {}
 
     public function add(ComparedOffer $offer): void

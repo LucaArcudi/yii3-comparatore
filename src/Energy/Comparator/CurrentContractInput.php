@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Energy\Comparator;
 
 use App\Energy\Offer\ConsumptionProfile;
+use App\Energy\Offer\OfferComponent;
+use App\Energy\Offer\PriceAnomaly;
 use App\Energy\Offer\SimulationInput;
 use App\Shared\Helpers\Translate;
 use Brick\Math\BigDecimal;
@@ -87,6 +89,24 @@ final class CurrentContractInput implements RulesProviderInterface
         return $energy?->plus($this->amount($this->dispatch)->multipliedBy($profile->kwh()))
             ->plus($this->amount($this->monthly)->multipliedBy(12))
             ->plus($this->amount($this->other));
+    }
+
+    /** Controlla solo le tariffe della modalità scelta. I campi delle altre modalità restano nel form. */
+    public function unusualPrices(BigDecimal|BigRational|null $pun): bool
+    {
+        $prices = match ($this->contract) {
+            'tri' => [$this->rate, $this->rate2, $this->rate3],
+            'dual' => [$this->rate, $this->rate2],
+            default => [$this->rate],
+        };
+        foreach ([...$prices, $this->dispatch] as $price) {
+            if (PriceAnomaly::unusualRate('F0', $this->amount($price))) {
+                return true;
+            }
+        }
+        return ($this->contract === 'pun' && $pun !== null && PriceAnomaly::unusualRate('F0', $pun))
+            || PriceAnomaly::unusualRate(OfferComponent::ANNUAL, $this->amount($this->monthly)->multipliedBy(12))
+            || PriceAnomaly::unusualRate(OfferComponent::ANNUAL, $this->amount($this->other));
     }
 
     private function amount(string $value): BigDecimal

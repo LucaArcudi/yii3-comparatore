@@ -70,8 +70,8 @@ final class ComparatorInput implements RulesProviderInterface
                 }
                 foreach ($items as $key => $value) {
                     if (is_string($key) && is_string($value) && $value !== '' && strlen($value) <= 12
-                        && (!str_starts_with($key, 'charge-') || in_array($value, ['0', '1'], true))
-                        && preg_match('/^(green|custom|capacity|reintegration|customer|(?:discount|charge)-[a-f0-9]{64})$/D', $key)) {
+                        && (!str_contains($key, '-') || in_array($value, ['0', '1'], true))
+                        && preg_match('/^(green|custom|capacity|reintegration|customer|(?:discount|charge|credit)-[a-f0-9]{64})$/D', $key)) {
                         $this->choices[$id][$key] = $value;
                     }
                 }

@@ -17,9 +17,16 @@ final readonly class OfferEstimate
     public ?BigDecimal $oneOffCharges;
     public ?BigDecimal $discounts;
 
-    /** @param non-empty-list<OfferCostLine> $lines */
-    public function __construct(public array $lines, public BigDecimal|BigRational|null $indexPrice, public ?DomesticBill $bill = null)
-    {
+    /**
+     * @param non-empty-list<OfferCostLine> $lines
+     * @param list<PriceAnomaly> $anomalies
+     */
+    public function __construct(
+        public array $lines,
+        public BigDecimal|BigRational|null $indexPrice,
+        public ?DomesticBill $bill = null,
+        public array $anomalies = [],
+    ) {
         $energy = $charges = $power = $once = $discounts = [];
         foreach ($lines as $line) {
             match (true) {

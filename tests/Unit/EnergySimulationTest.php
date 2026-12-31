@@ -8,6 +8,7 @@ use App\Energy\Inspection\ImpactPresenter;
 use App\Energy\Inspection\ImpactSimulation;
 use App\Energy\Offer\SimulationInput;
 use App\Energy\Offer\SimulationPresenter;
+use App\Energy\Tariff\TariffRates;
 use App\Tests\Support\Data\EnergyXml;
 use Brick\Math\BigDecimal;
 use Codeception\Test\Unit;
@@ -338,6 +339,8 @@ final class EnergySimulationTest extends Unit
 
     private function compare(string $before, string $after): ImpactSimulation
     {
-        return ImpactSimulation::fromVersions($before, $after);
+        // Isola gli abbinamenti e le variazioni di spread con una perdita pubblicata pari a zero.
+        $tariffs = new TariffRates('2026-12-25', ['lambda' => BigDecimal::zero()]);
+        return ImpactSimulation::fromVersions($before, $after, $tariffs);
     }
 }

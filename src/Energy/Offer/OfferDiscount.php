@@ -20,6 +20,7 @@ final readonly class OfferDiscount
         public ?OfferPeriod $period,
         public string $conditionDescription,
         public bool $afterVat,
+        private string $validity,
     ) {}
 
     public static function fromNode(SimpleXMLElement $node, bool $domestic = false): ?self
@@ -71,7 +72,7 @@ final readonly class OfferDiscount
         if ($period !== null && $band === OfferComponent::ONCE) {
             return null;
         }
-        return new self($name, $band, BigDecimal::of($amount), $conditions, $period, $description, $vat === '02');
+        return new self($name, $band, BigDecimal::of($amount), $conditions, $period, $description, $vat === '02', trim((string) $node->VALIDITA));
     }
 
     /** @return list<string>|null */
@@ -91,15 +92,42 @@ final readonly class OfferDiscount
         };
     }
 
+    /** La conferma di cumulabilità è distinta dal possesso dei requisiti. */
+    public function decisionKey(): string
+    {
+        return 'credit-' . hash('sha256', serialize([
+            $this->name, $this->conditions, $this->validity, $this->priceKey(),
+        ]));
+    }
+
+    /** Le stesse condizioni economiche possono essere pubblicate con nomi diversi. */
+    public function priceKey(): string
+    {
+        return serialize([$this->band, (string) $this->rate->strippedOfTrailingZeros(), $this->period?->identity(), $this->afterVat]);
+    }
+
+    public function eligible(ConsumptionProfile $profile): bool
+    {
+        return array_diff($this->conditions, $profile->conditions) === [];
+    }
+
     public function cost(ConsumptionProfile $profile): ?OfferCostLine
     {
-        if (array_diff($this->conditions, $profile->conditions) !== []) {
+        if (!$this->eligible($profile)) {
             return null;
         }
         $rate = $this->rate->negated();
         if ($this->period !== null) {
             $rate = $rate->toBigRational()->multipliedBy($this->period->months($profile->startMonth))->dividedBy(12);
         }
-        return new OfferCostLine($this->name, $this->band, $rate, $profile, discount: true, weighted: $this->period !== null);
+        return new OfferCostLine(
+            $this->name,
+            $this->band,
+            $rate,
+            $profile,
+            discount: true,
+            weighted: $this->period !== null,
+            declaredRates: [$this->rate],
+        );
     }
 }

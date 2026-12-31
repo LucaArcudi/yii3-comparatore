@@ -13,6 +13,7 @@ use App\Energy\Offer\OfferEstimate;
 use App\Energy\Offer\OfferScenarios;
 use App\Energy\Offer\OfferSimulation;
 use App\Energy\Offer\SimulationInput;
+use App\Energy\Tariff\TariffRates;
 use App\Tests\Support\Data\EnergyXml;
 use Brick\Math\BigDecimal;
 use Codeception\Test\Unit;
@@ -32,7 +33,7 @@ final class EnergyFixedFeesTest extends Unit
 
     private function profile(array $choices = []): ConsumptionProfile
     {
-        return new ConsumptionProfile(BigDecimal::of(172), BigDecimal::of(121), BigDecimal::of(221), fixedFees: $choices);
+        return new ConsumptionProfile(BigDecimal::of(172), BigDecimal::of(121), BigDecimal::of(221), decisions: $choices);
     }
 
     public function testTheXmlCodesAndPositiveRateDecideWhichChargesNeedConfirmation(): void
@@ -40,9 +41,9 @@ final class EnergyFixedFeesTest extends Unit
         foreach (['Canone', 'Sconto sul prezzo', 'Voce rinominata'] as $name) {
             $terms = OfferSimulation::fromVersion($this->xml($this->fee('96.000001', $name)));
             $options = $terms->options();
-            self::assertCount(1, $options->fixedFees);
+            self::assertCount(1, $options->chargesToCheck);
             self::assertSame([], $options->conditions);
-            $key = array_key_first($options->fixedFees);
+            $key = array_key_first($options->chargesToCheck);
             $result = $terms->calculate($this->profile());
             self::assertInstanceOf(OfferScenarios::class, $result);
             self::assertTrue($result->without->total->isEqualTo('91.492'));
@@ -62,13 +63,12 @@ final class EnergyFixedFeesTest extends Unit
         $extra = $this->fee('96');
         foreach ([
             $this->fee('0'), $this->fee('-10'),
-            EnergyXml::component('Canone', ['' => '12'], '02', area: '01', type: '02'),
             EnergyXml::component('Canone', ['' => '25'], '05', area: '01', type: '02'),
             EnergyXml::component('Canone', ['' => '30'], '01', area: '06', type: '02'),
             EnergyXml::component('Base', ['' => '110'], '01') . $extra,
         ] as $part) {
             $terms = OfferSimulation::fromVersion($this->xml($part));
-            self::assertSame([], $terms->options()->fixedFees);
+            self::assertSame([], $terms->options()->chargesToCheck);
             self::assertCount(1, $terms->options()->optionalCharges);
             self::assertInstanceOf(OfferEstimate::class, $terms->calculate($this->profile()));
         }
@@ -83,20 +83,20 @@ final class EnergyFixedFeesTest extends Unit
     {
         $terms = OfferSimulation::fromVersion($this->xml($this->fee('96') . $this->fee('20', 'B') . $this->fee('10', 'C')));
         $input = new SimulationInput(new Validator(), options: $terms->options());
-        [$a, $b, $c] = array_keys($input->options->fixedFees);
+        [$a, $b, $c] = array_keys($input->options->chargesToCheck);
         $data = ['f1' => '0', 'f2' => '0', 'f3' => '0'];
         foreach (['1', [$a => []], [$a => 'on'], ['absent' => '1']] as $invalid) {
-            self::assertFalse($input->fill($data + ['fixedFees' => $invalid])->validate()->isValid());
+            self::assertFalse($input->fill($data + ['decisions' => $invalid])->validate()->isValid());
         }
         self::assertFalse($input->fill($data + ['conditions' => [$a]])->validate()->isValid());
         $choices = [$a => '1', $b => '0', $c => ''];
-        self::assertTrue($input->fill($data + ['fixedFees' => $choices])->validate()->isValid());
+        self::assertTrue($input->fill($data + ['decisions' => $choices])->validate()->isValid());
         $result = $terms->calculate($input->toProfile());
         self::assertInstanceOf(OfferScenarios::class, $result);
         self::assertTrue($result->without->total->isEqualTo(96));
         self::assertTrue($result->with->total->isEqualTo(106));
         $choices[$c] = '0';
-        self::assertEquals($result->without, $terms->calculate($input->fill($data + ['fixedFees' => $choices])->toProfile()));
+        self::assertEquals($result->without, $terms->calculate($input->fill($data + ['decisions' => $choices])->toProfile()));
     }
 
     public function testTheProfileDeterminesWhetherATierOrPeriodActuallyCostsAnything(): void
@@ -126,7 +126,7 @@ final class EnergyFixedFeesTest extends Unit
         $old = EnergyXml::indexed('01', $spread . $base . $this->fee('96'));
         $new = EnergyXml::indexed('01', $spread . str_replace('>20<', '>0<', $base) . $this->fee('132'));
         $simulation = ImpactSimulation::fromVersions($old, $new);
-        $key = array_key_first($simulation->options()->fixedFees);
+        $key = array_key_first($simulation->options()->chargesToCheck);
         foreach ([null, BigDecimal::of('0.12')] as $price) {
             $result = $simulation->calculate($this->profile(), $price);
             self::assertInstanceOf(ImpactScenarios::class, $result);
@@ -142,7 +142,7 @@ final class EnergyFixedFeesTest extends Unit
         $before = $this->xml($this->fee('96', 'Prima'));
         $after = $this->xml($this->fee('120', 'Dopo'));
         $impact = ImpactSimulation::fromVersions($before, $after);
-        $fees = $impact->options()->fixedFees;
+        $fees = $impact->options()->chargesToCheck;
         self::assertCount(1, $fees);
         self::assertSame([], $impact->exclusions);
         $key = array_key_first($fees);
@@ -156,7 +156,7 @@ final class EnergyFixedFeesTest extends Unit
         $two = $this->xml($this->fee('120', 'Dopo') . $this->fee('40', 'Altra'));
         $ambiguous = ImpactSimulation::fromVersions($before, $two);
         self::assertCount(3, $ambiguous->exclusions);
-        self::assertSame([], $ambiguous->options()->fixedFees);
+        self::assertSame([], $ambiguous->options()->chargesToCheck);
     }
 
     public function testAnUnmatchedChargeCannotRequireADateOrAChoiceForAPartialComparison(): void
@@ -166,7 +166,7 @@ final class EnergyFixedFeesTest extends Unit
         $fee = str_replace('</ComponenteImpresa>', $period . '</ComponenteImpresa>', $this->fee('120'));
         $impact = ImpactSimulation::fromVersions($this->xml(''), $this->xml($fee));
         self::assertSame(['unmatched'], array_column($impact->exclusions, 0));
-        self::assertSame([], $impact->options()->fixedFees);
+        self::assertSame([], $impact->options()->chargesToCheck);
         self::assertFalse($impact->options()->needsStartMonth);
         self::assertTrue($impact->calculate($this->profile())->total->difference()->isZero());
     }
@@ -174,20 +174,21 @@ final class EnergyFixedFeesTest extends Unit
     public function testIncompleteQuotesStayOutOfTheRankingEvenAfterOtherSelections(): void
     {
         $price = EnergyXml::component('Energia', ['01' => '0.01'], type: '02');
-        $terms = OfferSimulation::fromVersion(EnergyXml::indexed('01', $price . $this->fee('96')));
-        $fee = array_key_first($terms->options()->fixedFees);
+        $rates = new TariffRates('2026-12-25', ['lambda' => BigDecimal::of('0.1')]);
+        $terms = OfferSimulation::fromVersion(EnergyXml::indexed('01', $price . $this->fee('96')), $rates);
+        $fee = array_key_last($terms->options()->chargesToCheck);
         $energy = $terms->options()->energyChoices[0];
         $pun = BigDecimal::of('0.1');
         $input = new ComparatorInput(new Validator(), null, true);
         $input->fill(['choices' => [10 => [$energy => '1', $fee => '0'], 11 => [$energy => '1', $fee => 'fake']]]);
         $quote = OfferQuote::calculate($terms, $this->profile(), $pun, $input->choices[11]);
         self::assertNull($quote->estimate);
-        self::assertTrue($quote->scenarios?->with->total->isEqualTo('152.54'));
+        self::assertTrue($quote->scenarios?->with->total->isEqualTo('157.68'));
         $incomplete = OfferQuote::calculate($terms, $this->profile(), null, []);
         self::assertCount(3, $incomplete->reasons);
         self::assertNull($incomplete->scenarios);
         self::assertNull(OfferQuote::calculate($terms, $this->profile(), null, $input->choices[10])->estimate);
         self::assertNull(OfferQuote::calculate($terms, $this->profile(), $pun, [$fee => '1'])->estimate);
-        self::assertTrue(OfferQuote::calculate($terms, $this->profile(), $pun, $input->choices[10])->estimate?->total->isEqualTo('56.54'));
+        self::assertTrue(OfferQuote::calculate($terms, $this->profile(), $pun, $input->choices[10])->estimate?->total->isEqualTo('61.68'));
     }
 }

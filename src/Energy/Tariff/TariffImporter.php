@@ -137,6 +137,9 @@ final readonly class TariffImporter
         if (!isset($rates->values['pd'], $rates->values['ppe'])) {
             $log->message .= ' PD o PPE mancanti. Il prossimo import automatico riproverà.';
         }
+        if (!isset($rates->values['lambda'])) {
+            $log->message .= ' [Avviso] Fattore di perdita (lambda) mancante. Il prossimo import automatico riproverà.';
+        }
         $missing = $rates->missingDomestic();
         if ($missing !== []) {
             $log->message .= ' [Avviso] Parametri domestici mancanti (' . implode(', ', $missing) . '). Il prossimo import automatico riproverà.';

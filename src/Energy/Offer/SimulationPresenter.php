@@ -54,38 +54,108 @@ final class SimulationPresenter
     }
 
     /** @return array<int,string> */
-    public static function fixedFeeChoices(): array
+    public static function decisionChoices(bool $discount): array
     {
+        if ($discount) {
+            return [1 => Translate::t('Sottrai in aggiunta'), 0 => Translate::t('Già incluso o non cumulabile')];
+        }
         return [1 => Translate::t('Includi'), 0 => Translate::t('Escludi')];
     }
 
-    /** @param non-empty-list<OfferComponent> $fees */
-    public static function fixedFeeLabel(array $fees, ?ConsumptionProfile $profile): string
+    /**
+     * @param list<string> $editions
+     * @return array<string,string>
+     */
+    public static function decisionLabels(
+        SimulationOptions $options,
+        ?ConsumptionProfile $profile,
+        bool $current = false,
+        array $editions = [],
+    ): array {
+        $labels = [];
+        foreach ($options->chargesToCheck as $key => $charges) {
+            $names = array_unique(array_column($charges, 'name'));
+            $prices = [];
+            foreach ($charges as $charge) {
+                $prices[] = self::chargePrice($charge, $profile);
+            }
+            $type = match (true) {
+                $charges[0]->isEnergy() => Translate::t('Voce a consumo') . ' · ',
+                isset($charges[0]->rates[OfferComponent::POWER]) => Translate::t('Quota potenza') . ' · ',
+                default => '',
+            };
+            $labels[$key] = $type . implode(' → ', $names) . ' · ' . implode(' → ', $prices);
+        }
+        if (!$current) {
+            foreach ($options->discountsToCheck as $key => $versions) {
+                $position = array_key_first($versions);
+                $discount = $versions[$position];
+                $label = count($versions) === 1 && isset($editions[$position]) ? $editions[$position] . ' · ' : '';
+                $label .= Translate::t('Sconto') . ' · ' . $discount->name . ' · ' . self::rate($discount->band, $discount->rate);
+                if (str_starts_with($discount->band, 'F')) {
+                    $label .= ' · ' . ($discount->band === 'F0' ? Translate::t('Tutte le fasce') : self::band($discount->band));
+                }
+                $labels[$key] = $label . ' · ' . ($discount->conditionDescription !== ''
+                    ? $discount->conditionDescription . ' · ' : '') . Translate::t('Verifica la cumulabilità se hai diritto allo sconto.');
+            }
+        }
+        return $labels;
+    }
+
+    private static function chargePrice(OfferComponent $charge, ?ConsumptionProfile $profile): string
     {
         $prices = [];
-        foreach ($fees as $fee) {
-            $rates = $fee->rates[OfferComponent::ANNUAL];
+        foreach ($charge->rates as $band => $rates) {
             if ($profile === null && count($rates) > 1) {
-                $prices[] = Translate::t('Importo in base al profilo');
-                continue;
+                return Translate::t('Importo in base al profilo');
             }
-            $amount = $profile === null ? $rates[0]->price : OfferRate::effective($rates, $profile, false);
-            $prices[] = self::number($amount->toScale(12, RoundingMode::HalfUp)->strippedOfTrailingZeros(), minimum: 2)
-                . ' ' . Translate::t('€/anno');
+            $amount = $profile === null ? $rates[0]->price : OfferRate::effective($rates, $profile, $charge->isEnergy());
+            $prices[] = (count($charge->rates) > 1 ? self::band($band) . ' ' : '') . self::rate($band, $amount);
         }
-        $names = array_unique(array_column($fees, 'name'));
-        return implode(' → ', $names) . ' · ' . implode(' → ', $prices);
+        return implode(' · ', $prices);
     }
 
     /** @return array<string,string> */
-    public static function scenarios(OfferScenarios $scenarios, bool $current = false): array
+    public static function scenarios(OfferScenarios $scenarios): array
     {
         $without = $scenarios->without;
         $with = $scenarios->with;
         return [
-            Translate::t('Senza le quote da verificare') => self::money($current ? $without->beforeDiscountsAndOneOffs() : $without->total),
-            Translate::t('Con le quote da verificare') => self::money($current ? $with->beforeDiscountsAndOneOffs() : $with->total),
+            Translate::t('Senza le voci da verificare') => self::money($without->total),
+            Translate::t('Con le voci da verificare') => self::money($with->total),
         ];
+    }
+
+    /** @return list<string> */
+    public static function anomalies(OfferEstimate|OfferScenarios|null $estimate): array
+    {
+        if ($estimate instanceof OfferScenarios) {
+            return array_values(array_unique([...self::anomalies($estimate->without), ...self::anomalies($estimate->with)]));
+        }
+        return array_map(self::anomaly(...), $estimate?->anomalies ?? []);
+    }
+
+    public static function anomaly(PriceAnomaly $issue): string
+    {
+        $message = match ($issue->reason) {
+            'overlap' => Translate::t('Possibile sovrapposizione con {name}. Verifica che le due voci si sommino.', ['name' => $issue->other]),
+            'unit' => Translate::t('Unità di misura da verificare per un costo una tantum.'),
+            'rate' => Translate::t('Prezzo insolito. Verifica importo e unità di misura.'),
+            'negative' => Translate::t('Totale annuo negativo. Verifica prezzi e sconti.'),
+            'annual' => Translate::t('Importo annuo elevato per i consumi e la potenza indicati. Verifica le componenti.'),
+        };
+        $line = $issue->line;
+        if ($line === null) {
+            return $message;
+        }
+        $name = $line->component === null ? Translate::t('Indice di riferimento') : self::component(
+            $line->component,
+            $line->discount,
+            false,
+            $line->tariff,
+        );
+        $rate = self::rate($line->band, $issue->price ?? $line->rate);
+        return $name . ' · ' . self::band($line->band) . ' · ' . $rate . ' · ' . $message;
     }
 
     /** @return list<string> */
@@ -119,9 +189,11 @@ final class SimulationPresenter
             'period' => Translate::t('Periodi di prezzo ambigui o prezzo di riserva mancante.'),
             'discount' => Translate::t('Sconto escluso. Verifica condizioni, durata e base di calcolo nella scheda del venditore.'),
             'inclusive' => Translate::t('Offerta onnicomprensiva con struttura incompleta o incompatibile. Verifica canone, consumo incluso e corrispettivi.'),
+            'losses' => Translate::t('Fattore di perdita di rete non disponibile per questa edizione. Il PUN è mostrato senza perdite.'),
             'regulated' => Translate::t('Parametro non disponibile per questa edizione.'),
             'tariff_invalid' => Translate::t('Codice, importo o tipologia cliente non validi o ripetuti.'),
             'tariff_conflict' => Translate::t('Corrispettivi di dispacciamento sovrapposti.'),
+            'tariff_quarter' => Translate::t('I prezzi di capacità sono cambiati nel trimestre. Verifica la decorrenza del parametro integrato da una fonte esterna.'),
             'tariff_date' => Translate::t('Codice di dispacciamento fuori dal periodo di validità.'),
         };
         if ($reason === 'regulated' || str_starts_with($reason, 'tariff_')) {
@@ -186,7 +258,7 @@ final class SimulationPresenter
     public static function scope(bool $bill): string
     {
         return $bill
-            ? Translate::t('Stima domestica comprensiva di rete, oneri di sistema, accisa e IVA. Esclusi bonus sociale, canone TV, volture, conguagli e perdite aggiuntive.')
+            ? Translate::t('Stima domestica comprensiva di rete, oneri di sistema, accisa e IVA. Esclusi bonus sociale, canone TV, volture e conguagli.')
                 . ' ' . Translate::t('Il Portale può pubblicare le tariffe prima della loro decorrenza.')
             : Translate::t('Stima parziale delle voci disponibili. Rete, oneri di sistema, imposte e sconti dopo IVA non sono calcolati separatamente.');
     }
@@ -307,8 +379,13 @@ final class SimulationPresenter
 
     public static function unitPrice(OfferCostLine $line): string
     {
-        $rate = $line->rate->toScale(12, RoundingMode::HalfUp)->strippedOfTrailingZeros();
-        return match ($line->band) {
+        return self::rate($line->band, $line->rate);
+    }
+
+    private static function rate(string $band, BigDecimal|BigRational $value): string
+    {
+        $rate = $value->toScale(12, RoundingMode::HalfUp)->strippedOfTrailingZeros();
+        return match ($band) {
             OfferComponent::ANNUAL => self::number($rate, minimum: 2) . ' ' . Translate::t('€/anno'),
             OfferComponent::POWER => self::number($rate, minimum: 2) . ' ' . Translate::t('€/kW/anno'),
             OfferComponent::ONCE => self::number($rate, minimum: 2) . ' €',
@@ -384,6 +461,13 @@ final class SimulationPresenter
     public static function consumption(BigDecimal $value): string
     {
         return self::number($value->strippedOfTrailingZeros()) . ' kWh';
+    }
+
+    public static function punLosses(BigDecimal $lossRate): string
+    {
+        return Translate::t('Per le perdite di rete la stima aggiunge il {percent}% solo al PUN, prima dello spread.', [
+            'percent' => self::number($lossRate->multipliedBy(100)->strippedOfTrailingZeros()),
+        ]);
     }
 
     public static function indexPrice(BigDecimal|BigRational $value): string

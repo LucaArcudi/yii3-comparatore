@@ -50,8 +50,15 @@ if ($result->current !== null) {
     $summary .= SimulationPresenter::descriptions($result->current->descriptions);
     $summary .= $presenter->choices($id, $result->current, current: true);
 }
+if ($simulation->toIndexPrice() !== null) {
+    $summary .= $result->lossRate === null
+        ? Html::div(Translate::t('Manca il fattore di perdita di rete. Le offerte al PUN restano fuori classifica e un contratto attuale al PUN non genera risparmi.'), ['class' => 'alert alert-warning'])
+        : Html::div(SimulationPresenter::punLosses($result->lossRate), ['class' => 'small text-muted mb-2']);
+}
 if ($result->missingDomesticRates) {
     $summary .= Html::div(Translate::t('Parametri domestici incompleti per questa edizione. Classifica e risparmi sospesi fino al prossimo aggiornamento.'), ['class' => 'alert alert-warning']);
+} elseif ($result->checkManualPrices) {
+    $summary .= Html::div(Translate::t('Risparmio non disponibile. Verifica gli importi e le unità di misura inseriti per il contratto attuale.'), ['class' => 'alert alert-warning']);
 } elseif ($reference !== null) {
     $summary .= Html::div(Translate::t('Contratto attuale · {annual} all’anno · {monthly} al mese', [
         'annual' => SimulationPresenter::money($reference),

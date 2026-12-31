@@ -23,6 +23,7 @@ use Yiisoft\Html\Html;
  * @var ConsumptionProfile|null $profile
  * @var BigDecimal|BigRational|null $indexPrice
  * @var list<string> $messages
+ * @var list<string> $anomalies
  * @var array<string, string> $summary
  */
 
@@ -52,6 +53,17 @@ if ($messages !== []) {
 
 $indexLabel = $input->usesHistory() ? Translate::t('PUN storico') : Translate::t('Indice ipotizzato');
 if ($summary !== [] && $profile !== null) {
+    if ($anomalies !== []) {
+        $items = '';
+        foreach ($anomalies as $warning) {
+            $items .= Html::li($warning);
+        }
+        $body .= Html::div(
+            Html::strong(Translate::t('Importi da verificare. I calcoli mantengono i valori originali.'))
+            . Html::tag('ul', $items, ['class' => 'mb-0 mt-1 text-break'])->encode(false),
+            ['class' => 'alert alert-warning mt-3 mb-0'],
+        )->encode(false);
+    }
     foreach (SimulationPresenter::profileWarnings($input, $profile, $editions) as $warning) {
         $body .= Html::div($warning . ' ' . Translate::t('Il calcolo è indicativo. Verifica la possibilità di attivare l’offerta.'), ['class' => 'alert alert-warning mt-3 mb-0']);
     }

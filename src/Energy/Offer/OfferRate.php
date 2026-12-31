@@ -100,31 +100,47 @@ final readonly class OfferRate
      */
     public static function effective(array $rates, ConsumptionProfile $profile, bool $perKwh): BigDecimal|BigRational
     {
+        return self::applied($rates, $profile, $perKwh)[0];
+    }
+
+    /**
+     * Il controllo delle unità deve vedere anche i prezzi che incidono su pochi mesi o kWh.
+     * @param non-empty-list<self> $rates
+     * @return array{BigDecimal|BigRational,list<BigDecimal>} Prezzo effettivo e prezzi di origine utilizzati.
+     */
+    public static function applied(array $rates, ConsumptionProfile $profile, bool $perKwh): array
+    {
         $base = $rates[0]->price;
         if (count($rates) === 1) {
-            return $base;
+            return [$base, [$base]];
         }
 
-        $price = $base->toBigRational();
+        $prices = [];
+        $remaining = BigRational::one();
+        $price = BigRational::zero();
         $total = $profile->kwh();
         $elapsed = 0;
         foreach (array_slice($rates, 1) as $rate) {
             $months = $rate->period?->months($profile->startMonth) ?? 12;
-            $change = $rate->price->minus($base)->toBigRational();
-            if ($rate->hasTier()) {
-                $share = $rate->tierShare($total, $perKwh);
-                if ($share->isZero()) {
-                    continue;
-                }
-                $change = $change->multipliedBy($share);
-            } elseif ($rate->period?->until !== null) {
+            $share = $rate->hasTier() ? $rate->tierShare($total, $perKwh) : BigRational::one();
+            if (!$rate->hasTier() && $rate->period?->until !== null) {
                 $end = $months;
                 $months -= $elapsed;
                 $elapsed = $end;
             }
-            $price = $price->plus($change->multipliedBy($months)->dividedBy(12));
+            if ($months === 0 || $share->isZero()) {
+                continue;
+            }
+            $weight = $share->multipliedBy($months)->dividedBy(12);
+            $remaining = $remaining->minus($weight);
+            $price = $price->plus($weight->multipliedBy($rate->price));
+            $prices[] = $rate->price;
         }
-        return $price;
+        if ($remaining->isPositive()) {
+            $price = $price->plus($remaining->multipliedBy($base));
+            $prices[] = $base;
+        }
+        return [$price, $prices];
     }
 
     // Il tracciato usa ad esempio 0–2200 e 2201–... Anche i decimali oltre 2200 vanno al secondo prezzo.

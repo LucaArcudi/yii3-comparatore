@@ -10,6 +10,7 @@ use App\Energy\Offer\OfferSimulation;
 use App\Energy\Offer\SimulationInput;
 use App\Energy\Offer\SimulationOptions;
 use App\Energy\Offer\SimulationPresenter;
+use App\Energy\Tariff\TariffRates;
 use App\Tests\Support\Data\EnergyXml;
 use Brick\Math\BigDecimal;
 use Codeception\Test\Unit;
@@ -20,21 +21,22 @@ final class EnergyOfferCostsTest extends Unit
 {
     public function testIndexIsChargedOnceRegardlessOfTheNamesOfStandardCharges(): void
     {
+        $rates = new TariffRates('2026-12-25', ['lambda' => BigDecimal::of('0.1')]);
         $spread = EnergyXml::component('Spread', ['01' => '0.0143']);
         $green = EnergyXml::component('Corrispettivo Energia Verde', ['01' => '0.0036']);
         $fee = EnergyXml::component('Canone', ['' => '168'], '01');
         foreach (['02', '04', '06'] as $area) {
             $parts = str_replace('<MACROAREA>04', '<MACROAREA>' . $area, $spread) . $green . $fee;
-            $simulation = OfferSimulation::fromVersion(EnergyXml::indexed('01', $parts));
+            $simulation = OfferSimulation::fromVersion(EnergyXml::indexed('01', $parts), $rates);
             self::assertSame([], $simulation->exclusions);
             $result = $simulation->calculate($this->profile(), BigDecimal::of('0.1'));
             self::assertSame([null, 'Spread', 'Corrispettivo Energia Verde', 'Canone'], array_column($result->lines, 'component'));
-            self::assertTrue($result->total->isEqualTo('521.7'));
+            self::assertTrue($result->total->isEqualTo('551.7'));
         }
         $unclear = EnergyXml::component('Prezzo non identificato', ['01' => '0.12']);
-        $simulation = OfferSimulation::fromVersion(EnergyXml::indexed('01', $spread . $unclear));
+        $simulation = OfferSimulation::fromVersion(EnergyXml::indexed('01', $spread . $unclear), $rates);
         self::assertSame([], $simulation->exclusions);
-        self::assertTrue($simulation->calculate($this->profile(), BigDecimal::of('0.1'))->total->isEqualTo('702.9'));
+        self::assertTrue($simulation->calculate($this->profile(), BigDecimal::of('0.1'))->total->isEqualTo('732.9'));
         self::assertTrue(OfferSimulation::fromVersion(EnergyXml::indexed('01', $unclear))->canCalculate());
     }
 
@@ -70,14 +72,14 @@ final class EnergyOfferCostsTest extends Unit
             . EnergyXml::component('Potenza', ['' => '18'], '02', type: '02'));
         $offer = OfferSimulation::fromVersion($xml);
         $input = new SimulationInput(new Validator(), options: $offer->options());
-        [$energy, $power] = $input->options->conditions;
+        [$energy, $power] = array_keys($input->options->chargesToCheck);
         $data = ['f1' => '100', 'f2' => '0', 'f3' => '0'];
         self::assertFalse($input->fill($data)->validate()->isValid());
-        self::assertFalse($input->fill($data + ['conditions' => [$power], 'power' => '3'])->validate()->isValid());
-        self::assertFalse($input->fill($data + ['conditions' => [$energy, $power]])->validate()->isValid());
-        self::assertTrue($input->fill($data + ['conditions' => [$energy]])->validate()->isValid());
+        self::assertFalse($input->fill($data + ['decisions' => [$power => '1'], 'power' => '3'])->validate()->isValid());
+        self::assertFalse($input->fill($data + ['decisions' => [$energy => '1', $power => '1']])->validate()->isValid());
+        self::assertTrue($input->fill($data + ['decisions' => [$energy => '1', $power => '0']])->validate()->isValid());
         self::assertTrue($offer->calculate($input->toProfile(), BigDecimal::of('0.10'))->total->isEqualTo(76));
-        self::assertTrue($input->fill($data + ['conditions' => [$energy, $power], 'power' => '3'])->validate()->isValid());
+        self::assertTrue($input->fill($data + ['decisions' => [$energy => '1', $power => '1'], 'power' => '3'])->validate()->isValid());
         self::assertTrue($offer->calculate($input->toProfile(), BigDecimal::of('0.10'))->total->isEqualTo(130));
 
         $this->expectException(InvalidArgumentException::class);
@@ -211,12 +213,14 @@ final class EnergyOfferCostsTest extends Unit
         $discount = EnergyXml::discount('Promozione', '0.015', unit: '03', extra: '<CODICE_COMPONENTE_FASCIA>11</CODICE_COMPONENTE_FASCIA><PeriodoValidita><DURATA>4</DURATA></PeriodoValidita>');
         $a = EnergyXml::tariff('03', $terms . $discount);
         $b = EnergyXml::tariff('03', $terms);
-        $impact = $this->compare($a, $b)->calculate($this->profile());
+        $key = array_key_first(OfferSimulation::fromVersion($a)->options()->discountsToCheck);
+        $confirmed = $this->profile()->withDecisions([$key], true);
+        $impact = $this->compare($a, $b)->calculate($confirmed);
         self::assertTrue($impact->discounts->before->isEqualTo(-6));
         self::assertTrue($impact->beforeDiscountsAndOneOffs()->difference()->isZero());
         self::assertTrue($impact->total->difference()->isEqualTo(6));
-        self::assertTrue($impact->total->before->isEqualTo(OfferSimulation::fromVersion($a)->calculate($this->profile())->total));
-        self::assertTrue($this->compare($b, $a)->calculate($this->profile())->total->difference()->isEqualTo(-6));
+        self::assertTrue($impact->total->before->isEqualTo(OfferSimulation::fromVersion($a)->calculate($confirmed)->total));
+        self::assertTrue($this->compare($b, $a)->calculate($confirmed)->total->difference()->isEqualTo(-6));
     }
 
     public function testIneligibleOrAmbiguousDiscountsAreVisibleAndNeverSubtracted(): void
