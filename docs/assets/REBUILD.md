@@ -111,6 +111,12 @@ rimosso.
 3. Smoke browser sulle pagine principali: icone `fa-regular` a contorno,
    toggle sidebar (hamburger + collasso desktop), dropdown notifiche,
    nessun 404 su font/asset.
+4. Apri [il test del layout](../../tests/Browser/layout.html) in un browser
+   desktop con le animazioni abilitate. Verifica che mostri **OK**. Il test
+   controlla la sovrapposizione della lista delle opzioni alla griglia e
+   lo scorrimento fino all’ultima voce di un menu lungo. Verifica anche
+   la rotellina sul menu ridotto ed espanso al passaggio del mouse e lo
+   scorrimento con il dito nel menu mobile.
 
 ## 7. Aggiornamenti obbligatori a valle
 

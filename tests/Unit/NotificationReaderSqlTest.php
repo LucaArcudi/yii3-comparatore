@@ -38,11 +38,13 @@ final class NotificationReaderSqlTest extends Unit
      */
     public function testIndexCountExecutesAgainstCurrentSchema(): void
     {
-        $count = (new NotificationReader($this->db(), $this->currentUser()))
-            ->getIndex()
-            ->count();
-
-        self::assertGreaterThanOrEqual(0, $count);
+        $db = $this->db();
+        try {
+            $count = (new NotificationReader($db, $this->currentUser()))->getIndex()->count();
+            self::assertGreaterThanOrEqual(0, $count);
+        } finally {
+            $db->close();
+        }
     }
 
     private function db(): ConnectionInterface

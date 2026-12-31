@@ -7,7 +7,9 @@ use App\Energy\Comparator\Actions as ComparatorActions;
 use App\Energy\ImportLog\Actions as ImportLogActions;
 use App\Energy\Inspection\Actions as InspectionActions;
 use App\Energy\MarketPrice\Actions as MarketPriceActions;
+use App\Energy\Municipality\Actions as MunicipalityActions;
 use App\Energy\Offer\Actions as OfferActions;
+use App\Energy\Tariff\Actions as TariffActions;
 use App\Shared\Middleware\RedirectGuestToLoginMiddleware;
 use Yiisoft\Http\Method;
 use Yiisoft\Router\Route;
@@ -49,6 +51,22 @@ return [
         ->middleware(RedirectGuestToLoginMiddleware::class)
         ->action(MarketPriceActions\IndexAction::class)
         ->name('energy/market-price/index'),
+    Route::get('/energy/tariff')
+        ->middleware(RedirectGuestToLoginMiddleware::class)
+        ->action(TariffActions\IndexAction::class)
+        ->name('energy/tariff/index'),
+    Route::get('/energy/municipality')
+        ->middleware(RedirectGuestToLoginMiddleware::class)
+        ->action(MunicipalityActions\IndexAction::class)
+        ->name('energy/municipality/index'),
+    Route::get('/energy/import-log/{type:catalog|pun|tariff|istat}')
+        ->middleware(RedirectGuestToLoginMiddleware::class)
+        ->action(ImportLogActions\IndexAction::class)
+        ->name('energy/import-log/type'),
+    Route::get('/energy/import-log/{type:catalog|pun|tariff|istat}/view/{id:\d+}')
+        ->middleware(RedirectGuestToLoginMiddleware::class)
+        ->action(ImportLogActions\ViewAction::class)
+        ->name('energy/import-log/report'),
     Route::get('/energy/import-log')
         ->middleware(RedirectGuestToLoginMiddleware::class)
         ->action(ImportLogActions\IndexAction::class)

@@ -166,6 +166,10 @@ needed for the requested operations. A read-only screen needs no write form.
   direct routes. Exercise database changes against isolated, migrated MySQL.
 - Add or update tests for every functional change.
 - Add a regression test when fixing a bug, when practical.
+- After each database test, roll back any active test transaction and call
+  `close()` on every MySQL connection the test opened, including those used
+  for concurrency checks. Put the `close()` calls in a `finally` block so they
+  run even if the test or rollback fails. A rollback leaves the connection open.
 - Update documentation and `CHANGELOG.md` when behavior, commands, workflows,
   deployment, or visible user functionality changes.
 - Keep `psalm-baseline.xml` stable. Remove obsolete entries when code cleanup

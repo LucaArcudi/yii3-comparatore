@@ -5,8 +5,9 @@
 
 /* Ingresso fluido dei contenuti a ogni navigazione/redirect. */
 @media (prefers-reduced-motion: no-preference) {
+    /* Al termine, il transform deve sparire per lasciare le opzioni sopra le griglie successive. */
     .app-main__inner > * {
-        animation: at-rise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+        animation: at-rise 0.45s cubic-bezier(0.22, 1, 0.36, 1) backwards;
     }
 
     .app-main__inner > *:nth-child(2) { animation-delay: 0.05s; }

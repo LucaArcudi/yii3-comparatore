@@ -10,6 +10,7 @@ use App\Energy\Catalog\CatalogRepository;
 use App\Energy\Catalog\CatalogXmlReader;
 use App\Energy\Catalog\Commands\ImportCommand;
 use App\Energy\Catalog\OfferPortal;
+use App\Energy\ImportLog\ImportChangeReader;
 use App\Energy\ImportLog\ImportLogEntity;
 use App\Energy\ImportLog\ImportLogReader;
 use App\Energy\ImportLog\ImportLogRepository;
@@ -41,13 +42,12 @@ use Symfony\Component\Console\Tester\CommandTester;
 use Yiisoft\Cache\ArrayCache;
 use Yiisoft\Db\Cache\SchemaCache;
 use Yiisoft\Db\Connection\ConnectionInterface;
-use Yiisoft\Db\Transaction\TransactionInterface;
 
 #[Group('database')]
 final class EnergyImportSqlTest extends Unit
 {
     private ConnectionInterface $db;
-    private TransactionInterface $transaction;
+    private ?ConnectionInterface $lockConnection = null;
     private CatalogImporter $importer;
     private string $directory;
 
@@ -56,7 +56,7 @@ final class EnergyImportSqlTest extends Unit
         $this->directory = sys_get_temp_dir() . '/energy-' . bin2hex(random_bytes(6));
         mkdir($this->directory);
         $this->db = $this->connection();
-        $this->transaction = $this->db->beginTransaction();
+        $this->db->beginTransaction();
         $this->importer = new CatalogImporter(
             $this->db,
             new CatalogRepository($this->db),
@@ -70,8 +70,13 @@ final class EnergyImportSqlTest extends Unit
 
     protected function _after(): void
     {
-        if (isset($this->transaction)) {
-            $this->transaction->rollBack();
+        if (isset($this->db)) {
+            try {
+                $this->db->getTransaction()?->rollBack();
+            } finally {
+                $this->db->close();
+                $this->lockConnection?->close();
+            }
         }
         foreach ([...glob($this->directory . '/*.xml'), ...glob($this->directory . '/*.csv'), ...glob($this->directory . '/*.xlsx')] as $path) {
             unlink($path);
@@ -112,6 +117,15 @@ final class EnergyImportSqlTest extends Unit
         self::assertSame(5, $this->countRows('energy_offer'));
         self::assertSame(7, $this->countRows('energy_offer_version'));
         self::assertSame(5, $this->countRows('energy_offer_version WHERE until_catalog_id IS NULL'));
+
+        $changes = $this->changes($change);
+        self::assertSame(['00001' => 'changed', '00002' => 'removed', '00005' => 'new'], array_column($changes, 'operation', 'code'));
+        self::assertNotNull($changes[0]['previous_id']);
+        self::assertNotNull($changes[0]['version_id']);
+        self::assertNull($changes[1]['version_id']);
+        self::assertCount(4, $this->changes($start, ['operation' => 'new']));
+        self::assertSame(['00002' => 'returned'], array_column($this->changes($return), 'operation', 'code'));
+        self::assertCount(0, $this->changes($change, ['operation' => 'removed', 'search' => '00005']));
     }
 
     public function testOfferListsAndPricesFollowTheSelectedEdition(): void
@@ -237,7 +251,9 @@ final class EnergyImportSqlTest extends Unit
         self::assertSame($start->catalogId, (int) $catalogs->getIndex($filters, 'file_name')->readOne()['id']);
         $catalog = $catalogs->getView($start->catalogId);
         self::assertSame(1, (int) $catalog['read_count']);
-        self::assertSame(ImportLogEntity::IMPORTED, $logs->getView((int) $catalog['log_id'])['status']);
+        $import = $logs->getView((int) $start->id);
+        self::assertSame(ImportLogEntity::IMPORTED, $import['status']);
+        self::assertSame((int) $catalog['id'], (int) $import['catalog_id']);
         self::assertSame(1, $logs->getIndex(['status' => 'skipped', 'file_name' => '20261218'])->count());
         self::assertSame(0, $logs->getIndex(['started_at' => '2000-01-01'])->count());
 
@@ -290,7 +306,8 @@ final class EnergyImportSqlTest extends Unit
 
     public function testSecondConnectionCannotImportWhileTheLockIsHeld(): void
     {
-        $other = new CatalogRepository($this->connection());
+        $this->lockConnection = $this->connection();
+        $other = new CatalogRepository($this->lockConnection);
         self::assertTrue($other->acquireLock());
         try {
             $file = $this->file('20261218', EnergyXml::catalog(EnergyXml::offer('00001')));
@@ -321,9 +338,17 @@ final class EnergyImportSqlTest extends Unit
         self::assertSame(2, $reader->getIndex(['from' => '2024-12', 'to' => '2025-01'])->count());
         self::assertSame('0.123456789012', (string) $reader->punHistory()->prices['2024-12']);
         self::assertTrue($reader->punHistory()->prices['2025-02']->isZero());
-        self::assertSame($first->id, (int) $reader->getIndex(['to' => '2025-01'])->readOne()['import_log_id']);
-        self::assertSame($update->id, (int) $reader->getIndex(['to' => '2024-12'])->readOne()['import_log_id']);
+        self::assertSame('2025-01-01', $reader->getIndex(['to' => '2025-01'])->readOne()['month_start']);
+        self::assertSame('2024-12-01', $reader->getIndex(['to' => '2024-12'])->readOne()['month_start']);
+        self::assertSame(1, $this->countRows("energy_market_price WHERE month_start = '2025-01-01' AND import_log_id = $first->id"));
+        self::assertSame(1, $this->countRows("energy_market_price WHERE month_start = '2024-12-01' AND import_log_id = $update->id"));
         self::assertSame(3, (new ImportLogReader($this->db))->getIndex(['import_type' => 'pun'])->count());
+        self::assertSame(4, $this->countRows('energy_import_price_change'));
+        self::assertSame('0.113456789012', $this->changes($first, ['search' => '2024-12'])[0]['amount']);
+        $correction = $this->changes($update, ['operation' => 'changed'])[0];
+        self::assertSame('0.113456789012', $correction['previous_amount']);
+        self::assertSame('0.123456789012', $correction['amount']);
+        self::assertSame('0.000000000000', $this->changes($update, ['operation' => 'new'])[0]['amount']);
         self::assertSame(0, (new ImportLogReader($this->db))->getIndex(['import_type' => 'catalog'])->count());
         self::assertSame(0, $this->countRows('energy_catalog'));
     }
@@ -351,7 +376,8 @@ final class EnergyImportSqlTest extends Unit
 
     public function testConcurrentPunImportsAreLoggedAndCanBeRetried(): void
     {
-        $other = new MarketPriceRepository($this->connection());
+        $this->lockConnection = $this->connection();
+        $other = new MarketPriceRepository($this->lockConnection);
         $file = __DIR__ . '/../Support/Data/pun.csv';
         self::assertTrue($other->acquireLock());
         try {
@@ -397,6 +423,13 @@ final class EnergyImportSqlTest extends Unit
         self::assertSame([], $reader->forEdition('2026-12-26')->values);
         self::assertSame(36, $this->countRows('energy_tariff'));
         self::assertSame(1, $this->countRows("energy_tariff WHERE import_log_id = $corrected->id"));
+        self::assertSame(37, $this->countRows('energy_import_price_change'));
+        self::assertSame('0.016776000000', $this->changes($first, ['search' => 'cdispd'])[0]['amount']);
+        $change = $this->changes($corrected)[0];
+        self::assertSame('0.016776000000', $change['previous_amount']);
+        self::assertSame('0.016776000001', $change['amount']);
+        self::assertSame(1, $reader->getIndex(['parameter_code' => 'pd', 'source' => 'sen'])->count());
+        self::assertSame(0, $reader->getIndex(['edition_date' => '2026-12-26'])->count());
         self::assertSame(5, (new ImportLogReader($this->db))->getIndex(['import_type' => 'tariff'])->count());
         self::assertSame(2, $this->countRows("energy_import_log WHERE status = 'failed' AND import_type = 'tariff' AND finished_at IS NOT NULL"));
         self::assertSame(2, (new CatalogReader($this->db))->getIndex()->count());
@@ -537,6 +570,8 @@ final class EnergyImportSqlTest extends Unit
         self::assertSame([], $rates->supplements);
         self::assertTrue($rates->values['pd']->isZero());
         self::assertSame(36, $this->countRows("energy_tariff WHERE source = 'portal'"));
+        self::assertSame(1, $this->countRows("energy_import_price_change WHERE parameter_code = 'pd'
+            AND previous_source = 'arera' AND source = 'csv' AND amount = previous_amount AND operation = 'changed'"));
     }
 
     public function testDailyCatalogRefreshesIstatOnlyWhenDueAndRetriesFailuresIndependently(): void
@@ -595,9 +630,29 @@ final class EnergyImportSqlTest extends Unit
         $http->content = IstatDownloads::workbook(last: '001001');
         self::assertSame(ImportLogEntity::FAILED, $importer->run()->status);
         self::assertSame('Nuovo', $reader->find('001001')?->name);
-        self::assertSame(1, $importer->run($path)->returned);
+        $restored = $importer->run($path);
+        self::assertSame(1, $restored->returned);
         self::assertNotNull($reader->find('008001'));
         self::assertSame(7001, $this->countRows('energy_municipality WHERE active = 1'));
+        $changes = $this->changes($log);
+        self::assertSame(['001001' => 'changed', '008001' => 'removed', '008002' => 'new'], array_column($changes, 'operation', 'code'));
+        self::assertSame('Agliè', $changes[0]['previous_name']);
+        self::assertSame('Nuovo', $changes[0]['name']);
+        self::assertNull($changes[1]['name']);
+        self::assertSame('008001', $this->changes($restored, ['operation' => 'returned'])[0]['code']);
+        self::assertSame('008002', $reader->getIndex(['active' => '0'])->readOne()['code']);
+        self::assertSame(1, $reader->getIndex(['municipality' => '001001', 'region' => 'Regione', 'province' => 'TO'])->count());
+        self::assertSame(7007, $this->countRows('energy_import_municipality_change'));
+    }
+
+    private function changes(ImportLogEntity $log, array $filters = []): array
+    {
+        $row = (new ImportLogReader($this->db))->getView((int) $log->id);
+        self::assertNotNull($row);
+        $reader = new ImportChangeReader($this->db);
+        self::assertNull($reader->recoveredCount($row));
+
+        return iterator_to_array($reader->getIndex($row, $filters)->read(), false);
     }
 
     private function townImporter(IstatDownloads $http): MunicipalityImporter

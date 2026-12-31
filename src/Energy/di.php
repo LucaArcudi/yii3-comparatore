@@ -8,6 +8,7 @@ use App\Energy\Catalog\CatalogRepository;
 use App\Energy\Catalog\CatalogXmlReader;
 use App\Energy\Catalog\OfferPortal;
 use App\Energy\Comparator\OfferComparator;
+use App\Energy\ImportLog\ImportChangeReader;
 use App\Energy\ImportLog\ImportLogReader;
 use App\Energy\ImportLog\ImportLogRepository;
 use App\Energy\Inspection\InspectionComparator;
@@ -35,6 +36,7 @@ return [
     CatalogXmlReader::class => CatalogXmlReader::class,
     OfferPortal::class => OfferPortal::class,
     OfferComparator::class => OfferComparator::class,
+    ImportChangeReader::class => ImportChangeReader::class,
     ImportLogReader::class => ImportLogReader::class,
     ImportLogRepository::class => ImportLogRepository::class,
     InspectionComparator::class => InspectionComparator::class,

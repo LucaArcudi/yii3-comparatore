@@ -5,12 +5,40 @@ declare(strict_types=1);
 namespace App\Energy\Tariff;
 
 use Brick\Math\BigDecimal;
+use Yiisoft\Data\Db\QueryDataReader;
+use Yiisoft\Data\Reader\Sort;
 use Yiisoft\Db\Connection\ConnectionInterface;
 use Yiisoft\Db\Query\Query;
 
 final readonly class TariffReader
 {
     public function __construct(private ConnectionInterface $db) {}
+
+    /** @param array<string,string> $filters */
+    public function getIndex(array $filters = []): QueryDataReader
+    {
+        $columns = ['edition_date', 'parameter_code', 'amount', 'source', 'updated_at'];
+        $query = (new Query($this->db))->from('{{%energy_tariff}}')->select($columns);
+        foreach (['edition_date', 'parameter_code', 'source'] as $name) {
+            if (isset($filters[$name])) {
+                $query->andWhere([$name => $filters[$name]]);
+            }
+        }
+
+        return new QueryDataReader(
+            query: $query,
+            sort: Sort::only($columns)->withOrderString('-edition_date,parameter_code'),
+        );
+    }
+
+    /** @return array<string,string> */
+    public function parameters(): array
+    {
+        /** @var list<string> $codes */
+        $codes = (new Query($this->db))->from('{{%energy_tariff}}')->select(['parameter_code'])
+            ->distinct()->orderBy(['parameter_code' => SORT_ASC])->column();
+        return array_combine($codes, array_map(strtoupper(...), $codes));
+    }
 
     public function forEdition(string $date): TariffRates
     {

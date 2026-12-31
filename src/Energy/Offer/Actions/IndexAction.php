@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Energy\Offer\Actions;
 
+use App\Energy\Catalog\CatalogPolicy;
 use App\Energy\Catalog\CatalogReader;
 use App\Energy\Offer\OfferFilter;
 use App\Energy\Offer\OfferPolicy;
@@ -23,6 +24,7 @@ final readonly class IndexAction
         private OfferFilter $filter,
         private OfferPolicy $policy,
         private CatalogReader $catalogs,
+        private CatalogPolicy $catalogPolicy,
         private WebActionService $webAction,
     ) {
         $this->viewRenderer = $viewRenderer->withViewPath('@src/Energy/Offer/views');
@@ -42,6 +44,7 @@ final readonly class IndexAction
             'gridUrlCreator' => $this->webAction->gridUrlCreator('energy/offer/index', $filters),
             'currentUrl' => $this->webAction->rememberCurrent('energy.offer.index', $request),
             'editions' => $this->catalogs->editionDates(),
+            'canAccessCatalogs' => $this->catalogPolicy->canAccess(),
             'canView' => $this->policy->canView(),
         ]);
     }

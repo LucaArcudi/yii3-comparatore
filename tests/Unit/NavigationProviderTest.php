@@ -13,7 +13,9 @@ use App\Energy\Comparator\ComparatorPolicy;
 use App\Energy\ImportLog\ImportLogPolicy;
 use App\Energy\Inspection\InspectionPolicy;
 use App\Energy\MarketPrice\MarketPricePolicy;
+use App\Energy\Municipality\MunicipalityPolicy;
 use App\Energy\Offer\OfferPolicy;
+use App\Energy\Tariff\TariffPolicy;
 use App\Mes\Task\TaskPolicy;
 use App\Shared\Navigation\NavigationProvider;
 use App\Shared\Services\PolicyAccessResolver;
@@ -45,21 +47,47 @@ final class NavigationProviderTest extends Unit
             OfferPolicy::class => new DenyAccessPolicy(),
             InspectionPolicy::class => new AllowAccessPolicy(),
             MarketPricePolicy::class => new AllowAccessPolicy(),
+            MunicipalityPolicy::class => new AllowAccessPolicy(),
+            TariffPolicy::class => new AllowAccessPolicy(),
             ImportLogPolicy::class => new AllowAccessPolicy(),
         ])));
 
-        self::assertSame(['/', '/energy/catalog', '/energy/comparator', '/energy/inspection', '/energy/market-price', '/energy/import-log'], self::urls($provider->getVisibleTree()));
+        $groups = array_column($provider->getVisibleTree(), '_children', 'name');
+        self::assertSame(['Home', 'Analisi', 'Dati', 'Importazioni'], array_keys($groups));
+        self::assertSame(['Comparatore', 'Variazioni offerte'], array_column($groups['Analisi'], 'name'));
+        self::assertSame(['/energy/comparator', '/energy/inspection'], self::urls($groups['Analisi']));
+        self::assertSame([
+            '/energy/catalog', '/energy/market-price', '/energy/tariff', '/energy/municipality',
+        ], self::urls($groups['Dati']));
+        self::assertSame([
+            '/energy/import-log/catalog', '/energy/import-log/pun', '/energy/import-log/tariff', '/energy/import-log/istat',
+        ], self::urls($groups['Importazioni']));
     }
 
-    public function testOfferAccessAloneDoesNotExposeInspection(): void
+    public function testCatalogsAppearBeforeOffersUnderData(): void
     {
         $provider = new NavigationProvider(new PolicyAccessResolver(new ArrayContainer([
+            CatalogPolicy::class => new AllowAccessPolicy(),
+            OfferPolicy::class => new AllowAccessPolicy(),
+        ])));
+
+        $groups = array_column($provider->getVisibleTree(), '_children', 'name');
+        self::assertSame(['Cataloghi', 'Offerte'], array_column($groups['Dati'], 'name'));
+        self::assertSame(['/energy/catalog', '/energy/offer'], self::urls($groups['Dati']));
+    }
+
+    public function testOfferAccessAloneDoesNotExposeCatalogsOrInspection(): void
+    {
+        $provider = new NavigationProvider(new PolicyAccessResolver(new ArrayContainer([
+            CatalogPolicy::class => new DenyAccessPolicy(),
             OfferPolicy::class => new AllowAccessPolicy(),
             InspectionPolicy::class => new DenyAccessPolicy(),
             MarketPricePolicy::class => new DenyAccessPolicy(),
         ])));
 
-        self::assertSame(['/', '/energy/offer'], self::urls($provider->getVisibleTree()));
+        $tree = $provider->getVisibleTree();
+        self::assertSame(['Home', 'Dati'], array_column($tree, 'name'));
+        self::assertSame(['/', '/energy/offer'], self::urls($tree));
     }
 
     /**

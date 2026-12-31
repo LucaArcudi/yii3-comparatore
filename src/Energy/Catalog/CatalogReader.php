@@ -55,7 +55,7 @@ final readonly class CatalogReader
     {
         // Le riesecuzioni saltate hanno lo stesso catalog_id e non sono nuove edizioni.
         return (new Query($this->db))
-            ->select(['c.id', 'c.edition_date', 'c.file_name', 'c.file_sha256', 'c.created_at', 'l.read_count', 'log_id' => 'l.id'])
+            ->select(['c.id', 'c.edition_date', 'c.file_name', 'c.file_sha256', 'c.created_at', 'l.read_count'])
             ->from(['c' => '{{%energy_catalog}}'])
             ->leftJoin(
                 ['l' => '{{%energy_import_log}}'],

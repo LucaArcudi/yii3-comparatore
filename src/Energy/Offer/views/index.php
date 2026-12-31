@@ -22,6 +22,7 @@ use Yiisoft\View\WebView;
  * @var callable $gridUrlCreator
  * @var string $currentUrl
  * @var bool $canView
+ * @var bool $canAccessCatalogs
  * @var list<string> $editions
  */
 
@@ -32,6 +33,10 @@ $this->setParameter('breadcrumbs', [
     ['label' => Translate::t('Energy')],
     ['label' => Translate::t('Offerte')],
 ]);
+
+if ($canAccessCatalogs) {
+    $this->setParameter('pageActions', (string) Html::a(Translate::t('Cataloghi'), '/energy/catalog', ['class' => 'btn btn-outline-primary']));
+}
 
 $editionOptions = [
     'all' => Translate::t('Tutte le offerte, incluse le uscite'),

@@ -24,11 +24,14 @@ Offerte e conserva su MySQL lo storico di condizioni e prezzi. Dopo l'avvio
 e le migrazioni, `docker compose exec app ./yii energy:import` acquisisce
 l'ultima edizione. Le esecuzioni successive recuperano le nuove edizioni in ordine.
 
-Con il ruolo `ADMIN` apri **Energy → Offerte** per cercare un codice, consultare
-i prezzi e passare da una versione all'altra. **Cataloghi** elenca le edizioni
-acquisite e **Log importazioni** riporta gli esiti delle esecuzioni.
+Con il ruolo `ADMIN` apri **Dati → Cataloghi** per consultare le edizioni
+acquisite. In **Dati → Offerte** puoi cercare un codice, consultare i prezzi
+e passare da una versione all'altra. **Dati** include anche le griglie di storico PUN,
+tariffe elettriche e comuni ISTAT. In [**Importazioni**](docs/energy-import.md#importazioni)
+ciascuna delle quattro fonti ha un elenco delle esecuzioni e il dettaglio
+delle variazioni.
 
-In **Energy → Comparatore** scegli il comune, il tipo di cliente e l’operazione.
+In **Analisi → Comparatore** scegli il comune, il tipo di cliente e l’operazione.
 Inserisci potenza e consumi annui per confrontare le offerte disponibili.
 Puoi indicare il contratto attuale per stimare il risparmio sulle voci
 confrontabili. La stima esclude rete, oneri di sistema, accise e IVA.
@@ -45,11 +48,11 @@ il costo dei primi dodici mesi per le voci incluse, la media mensile e il
 dettaglio per fascia. Puoi usare anche una
 [versione storica dell’offerta](docs/energy-import.md#stima-di-una-singola-offerta).
 
-Con almeno due edizioni, apri **Energy → Confronto offerte** e scegli le date.
+Con almeno due edizioni, apri **Analisi → Variazioni offerte** e scegli le date.
 La griglia evidenzia le offerte da verificare. Nel dettaglio trovi i valori
 precedenti e successivi, le differenze di prezzo e i percorsi XML.
 
-`docker compose exec -T app ./yii energy:import-pun` popola **Energy → Storico PUN**
+`docker compose exec -T app ./yii energy:import-pun` popola **Dati → Storico PUN**
 con i prezzi mensili del Portale Offerte. Per le offerte indicizzate compatibili
 puoi usare il PUN storico o un valore manuale. Il simulatore riconosce
 il PUN trimestrale, bimestrale e mensile dal codice XML. Nel confronto puoi anche isolare

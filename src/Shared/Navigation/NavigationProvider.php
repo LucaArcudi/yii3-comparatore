@@ -13,7 +13,9 @@ use App\Energy\Comparator\ComparatorPolicy;
 use App\Energy\ImportLog\ImportLogPolicy;
 use App\Energy\Inspection\InspectionPolicy;
 use App\Energy\MarketPrice\MarketPricePolicy;
+use App\Energy\Municipality\MunicipalityPolicy;
 use App\Energy\Offer\OfferPolicy;
+use App\Energy\Tariff\TariffPolicy;
 use App\Mes\Task\TaskPolicy;
 use App\Shared\Helpers\Translate;
 use App\Shared\Services\PolicyAccessResolver;
@@ -54,7 +56,27 @@ final readonly class NavigationProvider
                 ],
             ],
             [
-                'name' => Translate::t('Energy'),
+                'name' => Translate::t('Analisi'),
+                'header' => true,
+                '_children' => [
+                    [
+                        'name' => Translate::t('Comparatore'),
+                        'icon' => 'fa-solid fa-ranking-star',
+                        'url' => '/energy/comparator',
+                        'policyClass' => ComparatorPolicy::class,
+                        '_children' => [],
+                    ],
+                    [
+                        'name' => Translate::t('Variazioni offerte'),
+                        'icon' => 'fa-solid fa-code-compare',
+                        'url' => '/energy/inspection',
+                        'policyClass' => InspectionPolicy::class,
+                        '_children' => [],
+                    ],
+                ],
+            ],
+            [
+                'name' => Translate::t('Dati'),
                 'header' => true,
                 '_children' => [
                     [
@@ -72,20 +94,6 @@ final readonly class NavigationProvider
                         '_children' => [],
                     ],
                     [
-                        'name' => Translate::t('Comparatore'),
-                        'icon' => 'fa-solid fa-ranking-star',
-                        'url' => '/energy/comparator',
-                        'policyClass' => ComparatorPolicy::class,
-                        '_children' => [],
-                    ],
-                    [
-                        'name' => Translate::t('Confronto offerte'),
-                        'icon' => 'fa-solid fa-code-compare',
-                        'url' => '/energy/inspection',
-                        'policyClass' => InspectionPolicy::class,
-                        '_children' => [],
-                    ],
-                    [
                         'name' => Translate::t('Storico PUN'),
                         'icon' => 'fa-solid fa-chart-line',
                         'url' => '/energy/market-price',
@@ -93,9 +101,50 @@ final readonly class NavigationProvider
                         '_children' => [],
                     ],
                     [
-                        'name' => Translate::t('Log importazioni'),
-                        'icon' => 'fa-solid fa-clock-rotate-left',
-                        'url' => '/energy/import-log',
+                        'name' => Translate::t('Tariffe elettriche'),
+                        'icon' => 'fa-solid fa-file-invoice-dollar',
+                        'url' => '/energy/tariff',
+                        'policyClass' => TariffPolicy::class,
+                        '_children' => [],
+                    ],
+                    [
+                        'name' => Translate::t('Comuni ISTAT'),
+                        'icon' => 'fa-solid fa-map-location-dot',
+                        'url' => '/energy/municipality',
+                        'policyClass' => MunicipalityPolicy::class,
+                        '_children' => [],
+                    ],
+                ],
+            ],
+            [
+                'name' => Translate::t('Importazioni'),
+                'header' => true,
+                '_children' => [
+                    [
+                        'name' => Translate::t('Offerte'),
+                        'icon' => 'fa-solid fa-file-import',
+                        'url' => '/energy/import-log/catalog',
+                        'policyClass' => ImportLogPolicy::class,
+                        '_children' => [],
+                    ],
+                    [
+                        'name' => Translate::t('Storico PUN'),
+                        'icon' => 'fa-solid fa-chart-line',
+                        'url' => '/energy/import-log/pun',
+                        'policyClass' => ImportLogPolicy::class,
+                        '_children' => [],
+                    ],
+                    [
+                        'name' => Translate::t('Tariffe elettriche'),
+                        'icon' => 'fa-solid fa-file-invoice-dollar',
+                        'url' => '/energy/import-log/tariff',
+                        'policyClass' => ImportLogPolicy::class,
+                        '_children' => [],
+                    ],
+                    [
+                        'name' => Translate::t('Comuni ISTAT'),
+                        'icon' => 'fa-solid fa-map-location-dot',
+                        'url' => '/energy/import-log/istat',
                         'policyClass' => ImportLogPolicy::class,
                         '_children' => [],
                     ],

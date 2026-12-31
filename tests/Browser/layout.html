@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="it">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Verifica menu laterale e opzioni</title>
+    <base href="../../src/Shared/resources/architectui/assets/">
+    <link rel="stylesheet" href="styles/main.css">
+    <link rel="stylesheet" href="styles/app-overrides.css">
+    <link rel="stylesheet" href="styles/app-theme.css">
+</head>
+<body>
+<div class="app-container fixed-header fixed-sidebar app-theme-white">
+    <div class="app-header"><output id="result">Verifica in corso</output></div>
+    <div class="app-main">
+        <aside class="app-sidebar">
+            <div class="scrollbar-sidebar">
+                <div class="app-sidebar__inner"><ul class="vertical-nav-menu"></ul></div>
+            </div>
+        </aside>
+        <div class="app-main__outer">
+            <main class="app-main__inner">
+                <section>
+                    <div class="card app-admin-card">
+                        <div class="input-group app-form-input app-form-input--select">
+                            <div class="app-multi-select app-single-select is-open">
+                                <div class="app-multi-select__surface">Seleziona</div>
+                                <div class="app-multi-select__dropdown">
+                                    <button class="app-multi-select__option">Prima opzione</button>
+                                    <button class="app-multi-select__option" id="option">Ultima opzione</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+                <div class="mt-3">
+                    <div class="card app-admin-card">
+                        <div class="app-admin-grid p-5">Griglia successiva</div>
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+</div>
+<script>
+    const bar = document.querySelector('.scrollbar-sidebar');
+    const menu = bar.querySelector('ul');
+    for (let i = 1; i <= 80; i++) {
+        const link = document.createElement('a');
+        link.href = '#';
+        link.textContent = 'Voce ' + i;
+        menu.appendChild(document.createElement('li')).append(link);
+    }
+
+    function optionOnTop() {
+        const option = document.getElementById('option');
+        const rect = option.getBoundingClientRect();
+        const stack = document.elementsFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        return stack[0] === option && stack.includes(document.querySelector('.app-admin-grid'));
+    }
+
+    const errors = [];
+    const animations = document.getAnimations().filter(animation => animation.animationName === 'at-rise');
+    for (const animation of animations) {
+        animation.pause();
+        animation.currentTime = 250;
+    }
+    if (!optionOnTop()) errors.push('Opzione coperta durante l’animazione');
+    for (const animation of animations) animation.finish();
+    if (!optionOnTop()) errors.push('Opzione coperta dalla griglia');
+
+    bar.scrollTop = bar.scrollHeight;
+    const last = menu.lastElementChild.getBoundingClientRect();
+    if (!['auto', 'scroll'].includes(getComputedStyle(bar).overflowY)
+        || bar.scrollTop === 0 || last.bottom > innerHeight || window.scrollY !== 0) {
+        errors.push('Ultima voce del menu irraggiungibile');
+    }
+    document.getElementById('result').textContent = errors.length ? errors.join(' · ') : 'OK';
+</script>
+</body>
+</html>
