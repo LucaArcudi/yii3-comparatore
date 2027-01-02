@@ -87,12 +87,12 @@ final readonly class TariffReader
         return true;
     }
 
-    /** @return list<string> Ultima edizione e date prive di PD, PPE, lambda o parametri domestici. */
+    /** @return list<string> Edizioni del cron ancora incomplete, oltre alla più recente. */
     public function pending(): array
     {
         /** @var list<string> $catalogs */
         $catalogs = (new Query($this->db))->from('{{%energy_catalog}}')->select(['edition_date'])
-            ->orderBy(['edition_date' => SORT_DESC])->column();
+            ->where(['is_backfill' => 0])->orderBy(['edition_date' => SORT_DESC])->column();
         if ($catalogs === []) {
             return [];
         }

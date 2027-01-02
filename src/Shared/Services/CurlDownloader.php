@@ -22,7 +22,8 @@ final class CurlDownloader implements HttpDownloader
         ]);
         $response = curl_exec($curl);
         $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-        if ($response === false || $status !== 200) {
+        $expectedStatus = ($options[CURLOPT_RESUME_FROM] ?? 0) > 0 ? 206 : 200;
+        if ($response === false || $status !== $expectedStatus) {
             throw new DomainException("$source non disponibile (HTTP $status, cURL " . curl_errno($curl) . ').');
         }
 

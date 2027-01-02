@@ -27,6 +27,12 @@ final readonly class IndexAction
 
     public function __invoke(): ResponseInterface
     {
+        if ($this->currentUser->isGuest()) {
+            return $this->viewRenderer->withLayout('@resources/layouts/public')->render('public')
+                ->withHeader('Cache-Control', 'private, no-store')
+                ->withHeader('Content-Security-Policy', "form-action 'none'; connect-src 'self'");
+        }
+
         $userId = $this->currentUser->getId();
 
         if ($userId === null || $userId === '') {

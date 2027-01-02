@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Aggiornato `yiisoft/db` dalla versione 2.0.1 alla 2.1.2 per correggere la gestione dei nomi di colonna nelle query SQL ([GHSA-5p88-cc36-983w](https://github.com/yiisoft/db/security/advisories/GHSA-5p88-cc36-983w)).
+- Corretti gli indirizzi mensili di XML e CSV per gennaio-settembre. Il controllo sulle uscite superiori al 25% riconosce le scadenze collettive di fine periodo.
+- Aggiunto [`energy:import-history`](docs/energy-import.md#recupero-storico) per caricare a ritroso i cataloghi dal 2022, anche a lotti. La migrazione `M202701020002EnergyCatalogHistory` distingue venditori con lo stesso codice e separa il recupero degli XML dal cron delle tariffe.
+- Il [confronto pubblico](docs/energy-import.md#confronto-pubblico) stima il risparmio anche senza offerta in archivio se la bolletta consente di verificare le quote monorarie a prezzo fisso o indicizzate al PUN. Le differenze rispetto alla stima da catalogo vengono segnalate.
+
+- Il lettore delle bollette PDF riconosce indirizzi, potenza, tipo di prezzo e consumi anche su più righe e colonne. Se mancano i consumi annui, precompila il totale e le fasce del periodo disponibile e avvisa che i dati coprono solo parte dell’anno.
+- La home riconosce le frazioni per località e provincia, precompila il comune quando univoco e chiede conferma per gli omonimi. La migrazione `M202701020001EnergyLocalities` aggiunge le [località ISTAT](docs/energy-import.md#località-istat) e le relative variazioni. `energy:import` ne cura l’aggiornamento tramite il cron esistente. Nuovo report **Importazioni → Località ISTAT**.
+- Aggiunta la home pubblica in stile ArchitectUI con accesso, registrazione e lettura delle bollette luce in PDF nel browser. Il modulo precompilato sotto **Come funziona** distingue consumi annui e parziali e consente di correggere i dati. Gli utenti autenticati continuano a vedere la dashboard su `/`.
+- **Controlla i campi** avvia il [confronto pubblico](docs/energy-import.md#confronto-pubblico) per il cambio di fornitore domestico. Il codice offerta è modificabile su una riga. Avvisi dedicati segnalano dati incompleti, comune ambiguo e risparmio non stimabile. Nessun nuovo permesso, cron o tabella.
 - Corretta la chiusura delle connessioni MySQL nei test per evitare l’errore intermittente `Too many connections` in CI.
 - Rimossi i pulsanti **Tutte le importazioni** e **Cataloghi** dagli elenchi delle importazioni. Rimossi i collegamenti ai log dal dettaglio dei cataloghi e dalle griglie di PUN, tariffe e comuni.
 - Corretto il menu laterale fisso su schermi bassi e dispositivi mobili. La lista delle opzioni resta sopra la griglia successiva anche durante l’animazione di ingresso.

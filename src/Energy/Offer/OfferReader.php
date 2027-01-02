@@ -20,12 +20,16 @@ final readonly class OfferReader
         if ($edition === '') {
             $query = $this->versions()->andWhere(['v.until_catalog_id' => null]);
         } elseif ($edition === 'all' || $edition === 'removed') {
-            // Una sola voce per codice, anche quando è uscito e poi rientrato.
+            // Le versioni storiche hanno ID maggiori di quelle caricate prima.
             $latest = (new Query($this->db))
-                ->select(new Expression('MAX(id)'))
-                ->from('{{%energy_offer_version}}')
-                ->groupBy('offer_id');
-            $query = $this->versions()->andWhere(['in', 'v.id', $latest]);
+                ->select(['v.offer_id', 'last_date' => new Expression('MAX(c.edition_date)')])
+                ->from(['v' => '{{%energy_offer_version}}'])
+                ->innerJoin(['c' => '{{%energy_catalog}}'], 'c.id = v.from_catalog_id')
+                ->groupBy('v.offer_id');
+            $query = $this->versions()->innerJoin(
+                ['last_seen' => $latest],
+                'last_seen.offer_id = o.id AND last_seen.last_date = first_seen.edition_date',
+            );
             if ($edition === 'removed') {
                 $query->andWhere(['not', ['v.until_catalog_id' => null]]);
             }
@@ -97,7 +101,7 @@ final readonly class OfferReader
     public function versionsByCode(string $code): array
     {
         /** @var array<int,array> $versions */
-        $versions = $this->versions()->where(['o.code' => $code])
+        $versions = $this->versions()->addSelect(['v.content_hash'])->where(['o.code' => $code])
             ->orderBy(['first_seen.edition_date' => SORT_DESC])
             ->indexBy('version_id')->all();
         return $versions;
@@ -143,25 +147,28 @@ final readonly class OfferReader
     }
 
     /**
-     * Carica solo le offerte ancora presenti, indipendentemente dallo storico.
+     * Per il recupero a ritroso, tutte le versioni presenti alla prima data iniziano in tale edizione.
      *
-     * @return array<array-key, array{id: int, versionId: int, hash: string}>
+     * @return array<array-key, array{id: int, versionId: int, hash: string, start: string, end: string}>
      */
-    public function activeVersions(): array
+    public function versionsForImport(?int $firstCatalogId = null): array
     {
-        /** @var list<array{id: int|string, code: string, version_id: int|string, content_hash: string}> $rows */
+        /** @var list<array{id: int|string, code: string, seller_vat: string, version_id: int|string, content_hash: string, valid_from: string, valid_to: string}> $rows */
         $rows = (new Query($this->db))
-            ->select(['o.id', 'o.code', 'version_id' => 'v.id', 'v.content_hash'])
+            ->select(['o.id', 'o.code', 'o.seller_vat', 'version_id' => 'v.id', 'v.content_hash', 'v.valid_from', 'v.valid_to'])
             ->from(['o' => '{{%energy_offer}}'])
-            ->innerJoin(['v' => '{{%energy_offer_version}}'], 'v.active_offer_id = o.id')
+            ->innerJoin(['v' => '{{%energy_offer_version}}'], 'v.offer_id = o.id')
+            ->where($firstCatalogId === null ? ['v.until_catalog_id' => null] : ['v.from_catalog_id' => $firstCatalogId])
             ->all();
 
         $index = [];
         foreach ($rows as $row) {
-            $index[$row['code']] = [
+            $index[OfferEntity::key($row['code'], $row['seller_vat'])] = [
                 'id' => (int) $row['id'],
                 'versionId' => (int) $row['version_id'],
                 'hash' => $row['content_hash'],
+                'start' => substr($row['valid_from'], 0, 10),
+                'end' => substr($row['valid_to'], 0, 10),
             ];
         }
 

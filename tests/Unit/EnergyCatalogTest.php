@@ -8,6 +8,7 @@ use App\Energy\Catalog\CatalogInput;
 use App\Energy\Catalog\CatalogXmlReader;
 use App\Energy\Catalog\OfferPortal;
 use App\Energy\Offer\OfferInput;
+use App\Tests\Support\Data\CatalogDownloads;
 use App\Tests\Support\Data\EnergyXml;
 use Codeception\Attribute\DataProvider;
 use Codeception\Test\Unit;
@@ -28,6 +29,33 @@ final class EnergyCatalogTest extends Unit
         self::assertSame(['2026-12-18', '2026-12-25'], array_keys($editions));
         $this->expectException(DomainException::class);
         CatalogInput::fromFile('PO_Offerte_E_MLIBERO_20260229.xml');
+    }
+
+    public function testMonthlyDirectoriesUseUnpaddedMonthsButFilesKeepEightDigits(): void
+    {
+        foreach (['2027-01-02' => '2027_1', '2027-09-10' => '2027_9', '2027-10-11' => '2027_10'] as $date => $directory) {
+            $digits = str_replace('-', '', $date);
+            $http = new CatalogDownloads([$digits => 'XML']);
+            $portal = new OfferPortal($http);
+            $file = "PO_Offerte_E_MLIBERO_$digits.xml";
+            $path = $portal->download(CatalogInput::fromFile($file));
+            try {
+                self::assertSame('XML', file_get_contents($path));
+                $portal->tariffs($date);
+                self::assertStringEndsWith("/offerteML/$directory/$file", $http->urls[0]);
+                self::assertStringEndsWith("/parametriML/$directory/PO_Parametri_Mercato_Libero_E_$digits.csv", $http->urls[1]);
+            } finally {
+                unlink($path);
+            }
+        }
+    }
+
+    public function testOnlyClosedHistoricalVersionsAllowMissingComponents(): void
+    {
+        $input = $this->read(EnergyXml::catalog(EnergyXml::tariff('01', '', 'old')));
+        self::assertSame([], $input->toVersion(1, 3, 2)->prices);
+        $this->expectException(DomainException::class);
+        $input->toVersion(1, 3);
     }
 
     public function testScalarValuesPreserveZerosAndDecimalPrecision(): void

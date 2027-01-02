@@ -41,7 +41,7 @@ if ($catalogId !== null && parse_url($backUrl, PHP_URL_PATH) !== '/energy/catalo
 }
 $this->setParameter('pageActions', (string) Html::div($actions, ['class' => 'app-page-actions'])->encode(false));
 
-$tracksRemovals = in_array($importType, [ImportLogEntity::CATALOG, ImportLogEntity::ISTAT], true);
+$tracksRemovals = in_array($importType, ImportLogEntity::TYPES_WITH_REMOVALS, true);
 $labels = ImportLogPresenter::counters($importType);
 $data['import_type'] = $label;
 $data['edition'] = CatalogPresenter::date((string) $data['edition_date']);

@@ -17,7 +17,10 @@ use App\Energy\ImportLog\ImportLogRepository;
 use App\Energy\ImportLog\MunicipalityChange;
 use App\Energy\Inspection\InspectionPolicy;
 use App\Energy\MarketPrice\PunImporter;
+use App\Energy\Municipality\LocalityEntity;
+use App\Energy\Municipality\LocalityRepository;
 use App\Energy\Municipality\MunicipalityEntity;
+use App\Energy\Municipality\MunicipalityReader;
 use App\Energy\Municipality\MunicipalityRepository;
 use App\Energy\Offer\OfferEntity;
 use App\Energy\Offer\OfferInput;
@@ -166,6 +169,7 @@ final class EnergyConsultationCest
     #[Examples(type: ImportLogEntity::PUN)]
     #[Examples(type: ImportLogEntity::TARIFF)]
     #[Examples(type: ImportLogEntity::ISTAT)]
+    #[Examples(type: ImportLogEntity::LOCALITY)]
     public function dedicatedImportListsKeepReportLinksWithoutExtraButtons(Example $example): void
     {
         $this->login('ADMIN');
@@ -189,10 +193,12 @@ final class EnergyConsultationCest
         assertSame(404, $response->getStatusCode());
     }
 
-    public function reportRequiresLogAccessBeforeLookingUpTheId(): void
+    #[Examples(type: ImportLogEntity::CATALOG)]
+    #[Examples(type: ImportLogEntity::LOCALITY)]
+    public function reportRequiresLogAccessBeforeLookingUpTheId(Example $example): void
     {
         $this->loginForOffersOnly();
-        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: '/energy/import-log/catalog/view/99999'));
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: '/energy/import-log/' . $example['type'] . '/view/99999'));
         assertSame(403, $response->getStatusCode());
     }
 
@@ -218,7 +224,7 @@ final class EnergyConsultationCest
         assertStringNotContainsString('href="/energy/market-price"', $html);
     }
 
-    public function logPermissionsAloneDoNotDisclosePunPrices(): void
+    private function loginForImportLogsOnly(): void
     {
         $container = $this->runner->getContainer();
         $permissions = $container->get(ConnectionInterface::class)->createCommand(
@@ -229,6 +235,11 @@ final class EnergyConsultationCest
             array_map('intval', $permissions),
         );
         $this->login('TEST_IMPORT_LOGS');
+    }
+
+    public function logPermissionsAloneDoNotDisclosePunPrices(): void
+    {
+        $this->loginForImportLogsOnly();
         $log = $this->importPun();
         $response = $this->runner->runAndGetResponse(new ServerRequest(uri: "/energy/import-log/pun/view/$log"));
         assertSame(200, $response->getStatusCode());
@@ -415,6 +426,42 @@ final class EnergyConsultationCest
         assertStringNotContainsString('Firenze <script>', $html);
     }
 
+    public function localityReportPreservesTheMunicipalityCodeAndEscapesNames(): void
+    {
+        $this->login('ADMIN');
+        $log = $this->createLocalityLog();
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: "/energy/import-log/locality/view/$log"));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Variazioni delle località ISTAT', $html);
+        assertStringContainsString('08007310006', $html);
+        assertStringContainsString('San Pantaleone &lt;script&gt;', $html);
+        assertStringNotContainsString('San Pantaleone <script>', $html);
+    }
+
+    public function localityChangesRequireMunicipalityAccess(): void
+    {
+        $this->loginForImportLogsOnly();
+        $log = $this->createLocalityLog();
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: "/energy/import-log/locality/view/$log"));
+        assertSame(200, $response->getStatusCode());
+        $html = (string) $response->getBody();
+        assertStringContainsString('Località lette', $html);
+        assertStringContainsString('serve l’accesso ai dati corrispondenti', $html);
+        assertStringNotContainsString('08007310006', $html);
+    }
+
+    private function createLocalityLog(): int
+    {
+        $logs = $this->runner->getContainer()->get(ImportLogRepository::class);
+        $log = $logs->start(ImportLogEntity::LOCALITY);
+        $log->read = $log->new = 1;
+        $log->status = ImportLogEntity::IMPORTED;
+        $logs->saveLocalities((int) $log->id, ['08007310006' => ['new', null, 'San Pantaleone <script>']]);
+        $logs->finish($log);
+        return (int) $log->id;
+    }
+
     public function tariffGridRequiresItsOwnPermission(): void
     {
         $this->loginForOffersOnly();
@@ -552,7 +599,7 @@ final class EnergyConsultationCest
         $container = $this->runner->getContainer();
         $offers = $container->get(OfferRepository::class);
         $catalogs = $container->get(CatalogRepository::class);
-        $id = $offers->create(new OfferEntity('TEST-HISTORY'));
+        $id = $offers->create(new OfferEntity('TEST-HISTORY', '00123456789'));
         $first = $catalogs->create(new CatalogEntity('2001-02-01', 'old.xml', str_repeat('a', 64)));
         $second = $catalogs->create(new CatalogEntity('2001-02-02', 'new.xml', str_repeat('b', 64)));
         $old = $this->offer('0.175120')->toVersion($id, $first);
@@ -1209,6 +1256,198 @@ final class EnergyConsultationCest
         assertStringNotContainsString('f1=1000', $html);
     }
 
+    public function publicComparisonUsesTheSameDomesticPricesAndProtectsTheBackOffice(): void
+    {
+        $this->comparatorData(domestic: true);
+        $this->importTariffs('20010202', '41.180000');
+        $result = $this->publicComparison([
+            'code' => 'OLD', 'currentPriceType' => '01', 'f1' => '1000', 'f2' => '1200', 'f3' => '800',
+        ]);
+        $html = $result['html'];
+        assertStringContainsString('Firenze (FI)', $html);
+        assertStringContainsString('Spesa attuale stimata in un anno · 1.101,14 €', $html);
+        assertStringContainsString('876,74 €', $html);
+        assertStringContainsString('+224,40 €', $html);
+        assertStringContainsString('&lt;script&gt;vincolo&lt;/script&gt;', $html);
+        assertStringContainsString('CHEAP', $html);
+        assertStringContainsString('EXPENSIVE', $html);
+        assertTrue(strpos($html, 'CHEAP') < strpos($html, 'EXPENSIVE'));
+        foreach (['<script>', 'OTHER-ZONE', 'FUTURE', 'EXPIRED', 'OPTIONAL', 'UNSUPPORTED', 'Fasce stimate', '/energy/', 'source_xml'] as $hidden) {
+            assertStringNotContainsString($hidden, $html);
+        }
+    }
+
+    #[Examples(values: ['code' => 'UNKNOWN'], message: 'prezzi verificati in bolletta', saving: true)]
+    #[Examples(values: ['code' => 'OLD'], message: 'Con le condizioni in archivio la stima sarebbe 1.101,14 €', saving: true)]
+    #[Examples(values: ['billRate' => '2'], message: 'anomali', saving: false)]
+    #[Examples(values: ['billMode' => 'pun', 'currentPriceType' => '02'], message: 'Mancano i dati di mercato', saving: false)]
+    public function publicComparisonUsesConfirmedRecurringPricesEvenWithoutACatalogMatch(Example $example): void
+    {
+        $this->comparatorData(domestic: true);
+        $this->importTariffs('20010202', '41.180000');
+        $bill = [
+            'currentPriceType' => '01', 'billMode' => 'mono', 'billRate' => '0,185',
+            'billDispatch' => '0.015', 'billMonthly' => '12', 'other' => '9999',
+        ];
+        $html = $this->publicComparison($example['values'] + $bill)['html'];
+        assertStringContainsString($example['message'], $html);
+        assertStringContainsString('CHEAP', $html);
+        if ($example['saving']) {
+            assertStringContainsString('Spesa attuale stimata in un anno', $html);
+            assertStringContainsString('Risparmio annuo', $html);
+        } else {
+            assertStringContainsString('Risparmio non stimabile', $html);
+            assertStringNotContainsString('Risparmio annuo', $html);
+        }
+    }
+
+    public function publicComparisonShowsAlternativesWithoutInventingSavings(): void
+    {
+        $this->comparatorData(extra: 12, domestic: true);
+        $this->importTariffs('20010202', '41.180000');
+        $profile = [
+            'municipality' => '048017', 'code' => 'UNKNOWN', 'contract' => 'mono', 'rate' => '2', 'monthly' => '0',
+        ];
+        $html = $this->publicComparison($profile)['html'];
+        assertStringContainsString('Fasce stimate', $html);
+        assertStringContainsString('Risparmio non stimabile', $html);
+        assertStringContainsString('CHEAP', $html);
+        assertStringContainsString('/confronta-offerte?page=2', $html);
+        assertStringNotContainsString('Risparmio annuo', $html);
+        assertStringNotContainsString('UNKNOWN', $html);
+        assertStringNotContainsString('annual=', $html);
+    }
+
+    public function publicComparisonPaginatesTheRanking(): void
+    {
+        $this->comparatorData(extra: 12, domestic: true);
+        $this->importTariffs('20010202', '41.180000');
+        $second = $this->publicComparison([], query: ['page' => '2'])['html'];
+        assertStringContainsString('EXPENSIVE', $second);
+        assertStringNotContainsString('CHEAP', $second);
+    }
+
+    public function publicComparisonExcludesTheCurrentCodeEvenIfThePriceTypeDiffers(): void
+    {
+        $this->comparatorData(domestic: true);
+        $this->importTariffs('20010202', '41.180000');
+        $current = $this->publicComparison(['code' => 'CHEAP', 'currentPriceType' => '02'])['html'];
+        assertStringContainsString('Risparmio non stimabile', $current);
+        assertStringNotContainsString('CHEAP', $current);
+    }
+
+    #[Examples(values: ['billMode' => 'mono', 'currentPriceType' => '01', 'billRate' => '0.1', 'billMonthly' => '0'], field: 'billDispatch', message: 'Indica l’importo')]
+    #[Examples(values: ['municipality' => 'Frazione (FI)'], field: 'municipality', message: 'Comune non riconosciuto')]
+    #[Examples(values: ['municipality' => 'Firenze (PI)'], field: 'municipality', message: 'Comune non riconosciuto')]
+    #[Examples(values: ['municipality' => '999999'], field: 'municipality', message: 'Comune non riconosciuto')]
+    #[Examples(values: ['f1' => '0', 'f2' => '1', 'f3' => '2'], field: 'annual', message: 'La somma')]
+    #[Examples(values: ['municipality' => 'Firenze', 'annual' => ''], field: 'annual', message: '12 mesi')]
+    public function publicComparisonChecksTheProfileAndTerritoryBeforeRanking(Example $example): void
+    {
+        $this->comparatorData(domestic: true);
+        $data = $this->publicComparison($example['values'], 422);
+        assertStringContainsString($example['message'], $data['errors'][$example['field']][0]);
+    }
+
+    public function publicComparisonWarnsIfDomesticRatesAreMissing(): void
+    {
+        $this->comparatorData(domestic: true);
+        $rates = $this->publicComparison([], 503);
+        assertStringContainsString('Mancano alcune tariffe', $rates['warning']);
+    }
+
+    public function publicComparisonDoesNotChooseBetweenTownsWithTheSameName(): void
+    {
+        $this->comparatorData(domestic: true);
+        $container = $this->runner->getContainer();
+        $log = $container->get(ImportLogRepository::class)->start(ImportLogEntity::ISTAT);
+        $container->get(MunicipalityRepository::class)->insert([
+            new MunicipalityEntity('016065', 'Castro', '016', 'Bergamo', 'BG', '03', 'Lombardia'),
+            new MunicipalityEntity('075096', 'Castro', '075', 'Lecce', 'LE', '16', 'Puglia'),
+        ], (int) $log->id);
+        $data = $this->publicComparison(['municipality' => 'Castro'], 422);
+        assertStringContainsString('ambiguo', $data['errors']['municipality'][0]);
+    }
+
+    public function publicComparisonWarnsIfNoOfferCanBeRanked(): void
+    {
+        $this->comparatorData(domestic: false);
+        $this->importTariffs('20010202', '41.180000');
+        $html = $this->publicComparison([])['html'];
+        assertStringContainsString('Nessuna offerta con una spesa stimabile', $html);
+        assertStringNotContainsString('app-admin-grid', $html);
+    }
+
+    public function publicComparisonWarnsBeforeTheFirstImport(): void
+    {
+        $data = $this->publicComparison([], 503);
+        assertStringContainsString('Il catalogo o i dati dei comuni', $data['warning']);
+    }
+
+    public function publicLocalitiesDistinguishProvincesAmbiguitiesAndMunicipalityNames(): void
+    {
+        $this->localityData();
+        $response = $this->runner->runAndGetResponse(new ServerRequest(uri: '/localita-fornitura'));
+        assertSame(200, $response->getStatusCode());
+        $names = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        assertSame(['San Lorenzo (RC)'], $names['SAN PANTALEONE (RC)']);
+        assertSame(['Grumello del Monte (BG)'], $names['SAN PANTALEONE (BG)']);
+        sort($names['BORGO (RC)']);
+        assertSame(['Condofuri (RC)', 'San Lorenzo (RC)'], $names['BORGO (RC)']);
+        assertSame(false, isset($names['SAN LORENZO (RC)']));
+        $towns = $this->runner->getContainer()->get(MunicipalityReader::class);
+        assertSame('080073', $towns->resolve('San Lorenzo (RC)')?->code);
+        assertSame('080073', $towns->resolve('Riva (RC)')?->code);
+        assertSame('080029', $towns->resolve('RIVÀ (RC)')?->code);
+    }
+
+    public function publicComparisonResolvesLocalitiesEvenWhenTheBrowserLookupFailed(): void
+    {
+        $this->comparatorData(domestic: true);
+        $this->localityData();
+        $this->importTariffs('20010202', '41.180000');
+        $data = $this->publicComparison(['municipality' => 'SAN PANTALEONE (RC)']);
+        assertStringContainsString('San Lorenzo (RC)', $data['html']);
+    }
+
+    public function publicComparisonRequiresConfirmationForAmbiguousLocalities(): void
+    {
+        $this->comparatorData(domestic: true);
+        $this->localityData();
+        $data = $this->publicComparison(['municipality' => 'Borgo (RC)'], 422);
+        assertStringContainsString('ambiguo', $data['errors']['municipality'][0]);
+    }
+
+    private function localityData(): void
+    {
+        $container = $this->runner->getContainer();
+        $log = $container->get(ImportLogRepository::class)->start(ImportLogEntity::ISTAT);
+        $container->get(MunicipalityRepository::class)->insert([
+            new MunicipalityEntity('080073', 'San Lorenzo', '080', 'Reggio Calabria', 'RC', '18', 'Calabria'),
+            new MunicipalityEntity('080029', 'Condofuri', '080', 'Reggio Calabria', 'RC', '18', 'Calabria'),
+            new MunicipalityEntity('016120', 'Grumello del Monte', '016', 'Bergamo', 'BG', '03', 'Lombardia'),
+        ], (int) $log->id);
+        $container->get(LocalityRepository::class)->insert([
+            new LocalityEntity('08007310006', '080073', 'San Pantaleone'),
+            new LocalityEntity('01612010002', '016120', 'San Pantaleone'),
+            new LocalityEntity('08007310010', '080073', 'Borgo'),
+            new LocalityEntity('08002910001', '080029', 'Borgo'),
+            new LocalityEntity('08002910002', '080029', 'San Lorenzo'),
+            new LocalityEntity('08007310011', '080073', 'Riva'),
+            new LocalityEntity('08002910003', '080029', 'Rivà'),
+        ], (int) $log->id);
+    }
+
+    public function publicComparisonRequiresCsrf(): void
+    {
+        $response = $this->runner->runAndGetResponse(new ServerRequest(
+            uri: '/confronta-offerte',
+            method: 'POST',
+            headers: ['Accept' => 'application/json'],
+        ));
+        assertSame(422, $response->getStatusCode());
+    }
+
     public function domesticComparatorWaitsForRatesBeforeRanking(): void
     {
         $this->login('ADMIN');
@@ -1585,6 +1824,17 @@ final class EnergyConsultationCest
         assertStringNotContainsString('Classifica ·', $this->comparison(['contract' => 'catalog', 'code' => 'OLD', 'version' => '1']));
     }
 
+    private function publicComparison(array $values, int $status = 200, array $query = []): array
+    {
+        $request = $this->post('/confronta-offerte', $query, $values + [
+            'municipality' => 'FIRENZE (FI)', 'residence' => '02', 'power' => '3', 'annual' => '3000',
+        ]);
+        $response = $this->runner->runAndGetResponse($request->withHeader('Accept', 'application/json'));
+        assertSame($status, $response->getStatusCode());
+        assertSame('private, no-store', $response->getHeaderLine('Cache-Control'));
+        return json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
+    }
+
     private function comparison(array $values, array $query = []): string
     {
         $request = $this->post('/energy/comparator', $query, $values + [
@@ -1643,7 +1893,7 @@ final class EnergyConsultationCest
                 $xml = str_replace('<TIPO_CLIENTE>02', '<TIPO_CLIENTE>01', $xml);
             }
             $node = new SimpleXMLElement($xml, LIBXML_NONET, false, CatalogXmlReader::XML_NAMESPACE);
-            $version = (new OfferInput($node, $xml))->toVersion($offers->create(new OfferEntity($code)), $code === 'OLD' ? $older : $latest);
+            $version = (new OfferInput($node, $xml))->toVersion($offers->create(new OfferEntity($code, '00123456789')), $code === 'OLD' ? $older : $latest);
             $offers->createVersion($version);
             if ($code === 'OLD') {
                 $previous = (int) $version->id;
@@ -2164,7 +2414,7 @@ final class EnergyConsultationCest
         $container = $this->runner->getContainer();
         $offers = $container->get(OfferRepository::class);
         $catalogs = $container->get(CatalogRepository::class);
-        $id = $offers->create(new OfferEntity('0001-D1'));
+        $id = $offers->create(new OfferEntity('0001-D1', '00123456789'));
         $versionIds = [];
         foreach ($versions as $index => $xml) {
             $day = $index + 1;
@@ -2220,7 +2470,7 @@ final class EnergyConsultationCest
         $container = $this->runner->getContainer();
         $offers = $container->get(OfferRepository::class);
         $catalogs = $container->get(CatalogRepository::class);
-        $id = $offers->create(new OfferEntity('TEST-HISTORY'));
+        $id = $offers->create(new OfferEntity('TEST-HISTORY', '00123456789'));
         $first = $catalogs->create(new CatalogEntity('2001-02-01', 'old.xml', str_repeat('a', 64)));
         $second = $catalogs->create(new CatalogEntity('2001-02-02', 'new.xml', str_repeat('b', 64)));
         $old = $this->offer('0.175120')->toVersion($id, $first);

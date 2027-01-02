@@ -148,6 +148,13 @@ final readonly class NavigationProvider
                         'policyClass' => ImportLogPolicy::class,
                         '_children' => [],
                     ],
+                    [
+                        'name' => Translate::t('Località ISTAT'),
+                        'icon' => 'fa-solid fa-location-dot',
+                        'url' => '/energy/import-log/locality',
+                        'policyClass' => ImportLogPolicy::class,
+                        '_children' => [],
+                    ],
                 ],
             ],
             [

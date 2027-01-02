@@ -71,16 +71,22 @@ final class ComparatorPresenter
         foreach ($offer->quote->reasons as $reason) {
             $text .= Html::div($reason, ['class' => 'small mb-1 text-break']);
         }
-        if ($offer->warnings !== []) {
-            $warnings = '';
-            foreach ($offer->warnings as $warning) {
-                $warnings .= Html::div($warning, ['class' => 'mb-2 text-break']);
-            }
-            $text .= $this->details(Translate::t('Requisiti da verificare') . ' (' . count($offer->warnings) . ')', $warnings, 'text-warning-emphasis');
-        }
+        $text .= $this->warnings($offer);
         $text .= $this->choices($offer->version, $offer->quote);
 
         return $text === '' ? Badge::render(Translate::t('Compatibile con i filtri'), 'success') : $text;
+    }
+
+    public function warnings(ComparedOffer $offer): string
+    {
+        if ($offer->warnings === []) {
+            return '';
+        }
+        $warnings = '';
+        foreach ($offer->warnings as $warning) {
+            $warnings .= Html::div($warning, ['class' => 'mb-2 text-break']);
+        }
+        return $this->details(Translate::t('Requisiti da verificare') . ' (' . count($offer->warnings) . ')', $warnings, 'text-warning-emphasis');
     }
 
     public function choices(int $version, OfferQuote $quote, bool $current = false): string

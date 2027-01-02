@@ -57,7 +57,7 @@
         "yiisoft/data": "^2.0",
         "yiisoft/data-db": "^1.0",
         "yiisoft/data-response": "^2.1.2",
-        "yiisoft/db": "^2.0.1",
+        "yiisoft/db": "^2.1.2",
         "yiisoft/db-migration": "^2.0",
         "yiisoft/db-mysql": "^2.0",
         "yiisoft/definitions": "^3.4.1",

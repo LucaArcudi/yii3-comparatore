@@ -12,6 +12,8 @@ final class ImportLogEntity extends BaseEntity
     public const PUN = 'pun';
     public const TARIFF = 'tariff';
     public const ISTAT = 'istat';
+    public const LOCALITY = 'locality';
+    public const TYPES_WITH_REMOVALS = [self::CATALOG, self::ISTAT, self::LOCALITY];
 
     public const RUNNING = 'running';
     public const IMPORTED = 'imported';

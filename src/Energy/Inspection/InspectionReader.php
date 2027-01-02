@@ -104,7 +104,7 @@ final readonly class InspectionReader
 
     private function pairs(string $from, string $to): Query
     {
-        // L'anagrafica ha una chiave univoca per COD_OFFERTA, anche dopo un rientro.
+        // L'anagrafica identifica venditore e codice anche dopo un rientro.
         $before = $this->offers->atEdition($from, includeSource: true);
         $after = $this->offers->atEdition($to, includeSource: true);
 

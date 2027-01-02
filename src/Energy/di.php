@@ -17,7 +17,10 @@ use App\Energy\MarketPrice\MarketPriceReader;
 use App\Energy\MarketPrice\MarketPriceRepository;
 use App\Energy\MarketPrice\PunCsvReader;
 use App\Energy\MarketPrice\PunImporter;
+use App\Energy\Municipality\IstatLocalityReader;
 use App\Energy\Municipality\IstatWorkbook;
+use App\Energy\Municipality\LocalityImporter;
+use App\Energy\Municipality\LocalityRepository;
 use App\Energy\Municipality\MunicipalityImporter;
 use App\Energy\Municipality\MunicipalityReader;
 use App\Energy\Municipality\MunicipalityRepository;
@@ -45,7 +48,10 @@ return [
     MarketPriceRepository::class => MarketPriceRepository::class,
     PunCsvReader::class => PunCsvReader::class,
     PunImporter::class => PunImporter::class,
+    IstatLocalityReader::class => IstatLocalityReader::class,
     IstatWorkbook::class => IstatWorkbook::class,
+    LocalityImporter::class => LocalityImporter::class,
+    LocalityRepository::class => LocalityRepository::class,
     MunicipalityImporter::class => MunicipalityImporter::class,
     MunicipalityReader::class => MunicipalityReader::class,
     MunicipalityRepository::class => MunicipalityRepository::class,

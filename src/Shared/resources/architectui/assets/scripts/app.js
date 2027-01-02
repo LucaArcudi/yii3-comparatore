@@ -1884,3 +1884,808 @@
     initAutoFilters();
     initFilterValidation();
 })();
+
+// Il PDF resta nel browser. Solo il confronto invia i dati verificati della fornitura.
+(() => {
+    const fileInput = document.getElementById('bill-pdf');
+    if (!fileInput) {
+        return;
+    }
+
+    const upload = fileInput.closest('label');
+    const status = document.getElementById('bill-status');
+    const review = document.getElementById('bill-review');
+    const form = review.querySelector('form');
+    const check = form.querySelector('[data-check]');
+    const submit = form.querySelector('button[type="submit"]');
+    const results = document.getElementById('bill-results');
+    const locality = form.querySelector('[data-locality]');
+    const municipality = form.elements.municipality;
+    const priceFields = form.querySelector('[data-bill-prices]');
+    const usePrices = priceFields.querySelector('[data-use-prices]');
+    const bands = ['f1', 'f2', 'f3'];
+    let comparison = null;
+
+    // Un PDF può avere parole spezzate e tabelle affiancate. Ricomponiamo le righe
+    // mantenendo le coordinate delle colonne, espresse in punti tipografici.
+    function pageRows(items) {
+        const rows = [];
+        for (const item of items.filter(item => item.str?.trim()).sort((a, b) => b.transform[5] - a.transform[5])) {
+            const [, , , , x, y] = item.transform;
+            if (!rows.length || rows.at(-1).y - y > 2) {
+                rows.push({ y, cells: [] });
+            }
+            rows.at(-1).cells.push({
+                x, right: x + item.width, height: item.height, text: item.str.trim().replace(/\s+/g, ' '),
+            });
+        }
+        for (const row of rows) {
+            const columns = [];
+            for (const part of row.cells.sort((a, b) => a.x - b.x)) {
+                const previous = columns.at(-1);
+                if (!previous || part.x - previous.right > 9) {
+                    columns.push(part);
+                } else {
+                    previous.text += (part.x - previous.right > 0.8 ? ' ' : '') + part.text;
+                    previous.right = part.right;
+                }
+            }
+            row.cells = columns;
+        }
+        return rows;
+    }
+
+    const annualUsage = /^consum[oi] (?:annu[oi]|annual[ei]|(?:degli )?ultimi 12 mesi)\b/i;
+    const usageSinceStart = /^(?:consum[oi] )?da(?:ll['’]|\s+)inizio (?:della )?fornitura\b/i;
+
+    function isHeading(text) {
+        return /^(?:indirizzo|dati della fornitura|pod|potenza|caratteristiche|data|scadenza)\b/i.test(text)
+            || /^(?:tipo(?:logia)?|nome (?:dell['’])?offerta|codice|box dell['’]offerta)\b/i.test(text)
+            || /^(?:letture|consum[oi]|quota|spesa annua|storico consumi|scontrino)\b/i.test(text)
+            || usageSinceStart.test(text);
+    }
+
+    // L'intestazione successiva delimita la colonna. Sotto il titolo seguiamo
+    // le righe contigue, in proporzione alla dimensione del testo del PDF.
+    function fieldRows(rows, index, label, maxLines) {
+        const size = label.height || 9;
+        let right = Infinity;
+        const lines = [];
+        let last = rows[index].y;
+        for (let i = index; i < rows.length && lines.length < maxLines; i++) {
+            const row = rows[i];
+            if (last - row.y > 4 * size) {
+                break;
+            }
+            const line = [];
+            const left = i === index ? label.x : label.x - size;
+            for (const cell of row.cells) {
+                if (cell.x < left || cell.x >= right) {
+                    continue;
+                }
+                if (cell !== label && isHeading(cell.text)) {
+                    if (!line.length && cell.x < label.right) {
+                        return lines;
+                    }
+                    right = cell.x;
+                    break;
+                }
+                line.push(cell);
+            }
+            if (line.length) {
+                lines.push(line);
+                last = row.y;
+            }
+        }
+        return lines;
+    }
+
+    // Per un singolo campo seguiamo solo il testo sotto l'etichetta o il
+    // valore affiancato. Le colonne descrittive possono avere interlinee diverse.
+    function supplyCells(rows, index, label) {
+        const [first, ...others] = fieldRows(rows, index, label, 4);
+        const end = first.at(-1).right;
+        return [...first, ...others.flat().filter(cell => cell.x < end)];
+    }
+
+    function offerCode(rows, index, label) {
+        // Il codice può essere centrato verticalmente su due righe rispetto all'etichetta.
+        const cells = fieldRows(rows, index, label, 3).flat();
+        const above = rows[index - 1];
+        if (above && above.y - rows[index].y <= 7) {
+            cells.unshift(...above.cells.filter(cell => cell.x > label.x && cell.x < label.x + 145));
+        }
+        for (const [i, cell] of cells.entries()) {
+            let code = cell.text.replace(/^codice (?:dell['’])?offerta\s*:?\s*/i, '').replace(/\s/g, '');
+            if (!/^\d{6}[A-Za-z0-9_-]+$/.test(code)) {
+                continue;
+            }
+            if (code.length < 32) {
+                const rest = cells.slice(i + 1).find(next => Math.abs(next.x - cell.x) <= 3);
+                code += rest?.text.replace(/\s/g, '') ?? '';
+            }
+            if (/^[A-Za-z0-9_-]{32}$/.test(code)) {
+                return code;
+            }
+        }
+        return '';
+    }
+
+    function readSupply(rows, index, label, set) {
+        const { text } = label;
+        if (/^(?:indirizzo (?:di |della )?fornitura|dati della fornitura)\b/i.test(text)) {
+            let address = '';
+            for (const cell of fieldRows(rows, index, label, 5).flat()) {
+                address += ' ' + cell.text;
+                const town = address.match(/\b\d{5}\s+([\p{L}][\p{L}’' .-]*?)\s+\(?([A-Z]{2})\)?\s*$/u);
+                if (town) {
+                    set('municipality', town[1].trim() + ' (' + town[2] + ')');
+                    break;
+                }
+            }
+        }
+        const powerLabel = /^potenza (?:contrattualmente )?impegnata\b\s*:?\s*/i;
+        if (powerLabel.test(text)) {
+            const value = supplyCells(rows, index, label).map(cell => cell.text).join(' ').replace(powerLabel, '');
+            const power = value.match(/^(\d{1,3}(?:[.,]\d{1,3})?)\s*kW\b/i)
+                ?? value.match(/^(?:\(kW\)|\[kW\]|kW)\s*:?\s*(\d{1,3}(?:[.,]\d{1,3})?)(?=\s|$)/i);
+            if (power) {
+                set('power', decimal(power[1].replace(',', '.')));
+            }
+        }
+        const household = text.match(/^(?:tipologia (?:di )?cliente\s*:?\s*)?domestico\s+(non\s+)?residente\b/i);
+        if (household) {
+            set('residence', household[1] ? '02' : '01');
+        }
+        if (/^codice (?:dell['’])?offerta\b/i.test(text)) {
+            set('code', offerCode(rows, index, label));
+        }
+        if (/^nome (?:dell['’])?offerta\b/i.test(text)) {
+            const inline = text.replace(/^nome (?:dell['’])?offerta\s*:?\s*/i, '');
+            const name = inline || supplyCells(rows, index, label)[1]?.text;
+            if (name && name.length <= 128 && !/^(?:codice|tipologia|caratteristiche|data)\b/i.test(name)) {
+                set('offerName', name);
+            }
+        }
+        const offerType = /^tipo(?:logia)? (?:di )?offerta\b\s*:?\s*/i;
+        if (offerType.test(text)) {
+            const value = supplyCells(rows, index, label).map(cell => cell.text).join(' ').replace(offerType, '');
+            const price = value.match(/^(?:offerta )?(?:a )?prezzo (fisso|variabile)\b/i);
+            const mixed = /\bfisso\b/i.test(value) && /\bvariabile\b/i.test(value);
+            if (price && !mixed) {
+                set('currentPriceType', price[1].toLowerCase() === 'fisso' ? '01' : '02');
+            }
+        }
+    }
+
+    function decimal(value) {
+        return String(Number(value)).replace('.', ',');
+    }
+
+    function kwh(text) {
+        // Nella bolletta italiana il punto separa le migliaia, la virgola i decimali.
+        const values = text.matchAll(/(?<![\p{L}\d.,/-])(\d{1,3}(?:\.\d{3})+|\d{1,9})(,\d{1,3})?\s*kWh\b/giu);
+        return Array.from(values, match => decimal(match[1].replaceAll('.', '') + (match[2] || '').replace(',', '.')));
+    }
+
+    function shortPeriod(text) {
+        const dates = Array.from(text.matchAll(/\b(\d{2})[./-](\d{2})[./-](\d{4})\b/g));
+        if (dates.length !== 2) {
+            return false;
+        }
+        const [start, end] = dates.map(([, day, month, year]) => Date.UTC(year, month - 1, day));
+        return end - start < 364 * 86400000;
+    }
+
+    // Un totale può occupare due righe, accanto a fasce e orari. Riuniamo
+    // numero e unità solo se si sovrappongono nella stessa colonna.
+    function hasKwhBelow(lines, index, cell) {
+        for (let i = index + 1; i < lines.length; i++) {
+            const below = lines[i].find(part => part.x < cell.right && part.right > cell.x);
+            if (below) {
+                return /^kWh$/i.test(below.text);
+            }
+        }
+        return false;
+    }
+
+    function consumptionLines(rows, index, label) {
+        const lines = fieldRows(rows, index, label, 12);
+        return lines.map((line, i) => line.map(cell =>
+            /\d$/.test(cell.text) && hasKwhBelow(lines, i, cell) ? cell.text + ' kWh' : cell.text
+        ).join(' '));
+    }
+
+    function readConsumption(lines, set) {
+        let columns = [];
+        for (const text of lines) {
+            const values = kwh(text);
+            // Alcune tabelle intestano solo le tre fasce e aggiungono il totale in coda.
+            if (columns.length === 3 && values.length === 4) {
+                columns.push('annual');
+            }
+            if (columns.length && values.length === columns.length) {
+                values.forEach((value, j) => set(columns[j], value));
+                return;
+            }
+            const headers = text.toLowerCase().match(/\bf[123]\b|\btot(?:ale)?\b/g) ?? [];
+            const hasBands = bands.every(key => headers.includes(key));
+            if (hasBands && !values.length) {
+                columns = headers.map(key => bands.includes(key) ? key : 'annual');
+                if (new Set(columns).size !== columns.length) {
+                    return;
+                }
+            }
+            if (values.length > 0 && /\bF[123]\b/i.test(text)) {
+                set('annual', kwh(text.split(/\bF[123]\b/i)[0])[0]);
+                for (const match of text.matchAll(/\b(F[123])\s*:?\s*([\d.,]+\s*kWh)\b/gi)) {
+                    set(match[1].toLowerCase(), kwh(match[2])[0]);
+                }
+                if (hasBands) {
+                    return;
+                }
+                continue;
+            }
+            if (values.length === 1 && !columns.length) {
+                set('annual', values[0]);
+            }
+        }
+    }
+
+    // Prezzi unitari espliciti del Box. Il prezzo medio dello scontrino può
+    // contenere ricalcoli e sconti e non è il prezzo contrattuale.
+    const energyAmount = /^(-?\d[,.]\d{1,12})\s*(?:€|euro)\s*\/\s*kWh$/i;
+    const salesCharge = /^(?:commercializzazione (?:e )?vendita|corrispettivo fisso annuo vendita)(?: - parte fissa)?(?: dal |$)/i;
+    const dispatchCharge = /^(?:componente di dispacciamento \(parte fissa\)|(?:corrispettivo regolato )?dispbt)(?: dal |$)/i;
+
+    function periodEnd(text) {
+        const match = text.match(/(?:\bal|-)\s*(\d\d)\/(\d\d)\/(?:20)?(\d\d)\b/i);
+        return match ? '20' + match[3] + match[2] + match[1] : '';
+    }
+
+    // Somma solo le quote di vendita riferite allo stesso periodo. Gli importi
+    // fissi passano per centomilionesimi di euro prima dell'arrotondamento mensile.
+    function monthlySales(pages, period) {
+        const fees = new Map();
+        const units = { giorno: 365, mese: 12, anno: 1 };
+        for (const rows of pages) {
+            for (const [i, row] of rows.entries()) {
+                const label = row.cells[0].text;
+                const kind = salesCharge.test(label) ? 'sales' : dispatchCharge.test(label) ? 'dispatch' : '';
+                if (!kind) {
+                    continue;
+                }
+                const cells = row.cells.some(c => /^(€|euro)[\\\/]/i.test(c.text)) ? row.cells : rows[i + 1]?.cells;
+                if (!cells || (cells !== row.cells && !/^dal /i.test(cells[0].text))) {
+                    continue;
+                }
+                const end = periodEnd(cells.map(c => c.text).join(' '));
+                if (!end || (period && end !== period)) {
+                    continue;
+                }
+                const unit = cells.findIndex(c => /^(?:€|euro)[\\\/](?:(?:pdp|pod|cliente)\/\s*)?(giorno|mese|anno)$/i.test(c.text));
+                const amount = unit < 0 ? null : cells[unit + 1]?.text.match(/^(\d{1,4})[,.](\d{1,8})$/);
+                if (!amount) {
+                    return null;
+                }
+                const scale = cells[unit].text.toLowerCase().split(/[\\\/]/).at(-1).trim();
+                const annual = BigInt(amount[1] + amount[2].padEnd(8, '0')) * BigInt(units[scale]);
+                if (fees.has(kind) && fees.get(kind).annual !== annual) {
+                    return null;
+                }
+                fees.set(kind, { annual, end });
+            }
+        }
+        const sales = fees.get('sales');
+        const dispatch = fees.get('dispatch');
+        if (!sales || (!period && sales.end !== dispatch?.end)) {
+            return null;
+        }
+        const annual = sales.annual + (dispatch?.annual ?? 0n);
+        return decimal(Number((annual + 600n) / 1200n) / 1000000);
+    }
+
+    function indexedBox(rows) {
+        const cells = rows.flatMap(row => row.cells);
+        if (!cells.some(c => /^indice di riferimento\s*:\s*PUN(?: Index GME)?$/i.test(c.text))) {
+            return null;
+        }
+        // Le due ultime colonne sono il contributo comprensivo delle perdite
+        // e il dispacciamento. L'indice mensile viene ricalcolato dal comparatore.
+        const header = rows.findIndex(row => row.cells.some(c => /^mese di riferimento$/i.test(c.text)));
+        if (header < 0) {
+            return null;
+        }
+        const columns = rows[header].cells.slice(-3);
+        if (columns.length !== 3 || !/^(?:contributo al consu-?|contributo al consumo|spread)$/i.test(columns[1].text)
+            || !/^dispacciamento$/i.test(columns[2].text)) {
+            return null;
+        }
+        const losses = rows[header + 1]?.cells.filter(c => /[*×]\s*1[,.]1(?:0*) \(perdite\)$/i.test(c.text)) ?? [];
+        if (losses.length !== 2 || losses.some((c, i) => Math.abs(c.x - columns[i].x) > 15)) {
+            return null;
+        }
+        let prices = null;
+        for (const row of rows.slice(header + 2)) {
+            const amounts = row.cells.filter(c => c.x >= columns[0].x - 12 && energyAmount.test(c.text));
+            if (!amounts.length) {
+                break;
+            }
+            if (amounts.length !== 3 || amounts.some((c, i) => Math.abs(c.x - columns[i].x) > 15)) {
+                return null;
+            }
+            const rate = amounts[1].text.match(energyAmount)[1];
+            const dispatch = amounts[2].text.match(energyAmount)[1];
+            if (prices && (rate !== prices.rate || dispatch !== prices.dispatch)) {
+                return null;
+            }
+            prices = { mode: 'pun', rate, dispatch };
+        }
+        return prices;
+    }
+
+    function fixedBox(rows, period) {
+        // Leggiamo solo formule a due termini, ciascuno con il proprio importo.
+        // La voce del dispacciamento può precedere o seguire quella dell'energia.
+        const cells = rows.flatMap(row => row.cells);
+        const periodIndex = period && rows.findIndex(row => row.cells.some(c =>
+            /^valori applicati nel periodo /i.test(c.text) && periodEnd(c.text) === period));
+        if (period && periodIndex < 0) {
+            return null;
+        }
+        const formulaCells = period ? rows.slice(Math.max(0, periodIndex - 3), periodIndex).flatMap(r => r.cells) : cells;
+        const formulas = formulaCells.filter(c => c.text.includes('+') && /(?:cdispd|dispacciamento)\b/i.test(c.text));
+        if (formulas.length !== 1) {
+            return null;
+        }
+        const formula = formulas[0].text.toLowerCase();
+        const unit = /(?:€|euro)\s*\/\s*kwh/i;
+        const losses = /comprensiv[oi] (?:di|delle) perdite\b/i;
+        if (period ? !unit.test(formula) || !losses.test(formula) : !cells.some(c => losses.test(c.text))) {
+            return null;
+        }
+        const terms = formula.split('=').at(-1).split('+').map(term => term.trim());
+        const dispatch = terms.find(term => /^(?:corrispettivo )?(?:cdispd(?: \(dispacciamento\))?|dispacciamento)$/.test(term));
+        if (terms.length !== 2 || !dispatch || new Set(terms).size !== 2) {
+            return null;
+        }
+        const prices = { mode: 'mono', period };
+        const values = period ? rows.slice(periodIndex + 1, periodIndex + 2) : rows;
+        for (const { cells } of values) {
+            for (const [i, cell] of cells.entries()) {
+                const [name, inline] = cell.text.toLowerCase().split(/\s*=\s*/);
+                const term = terms.find(t => name === t || (name.startsWith(t + ' (') && name.endsWith(')')));
+                if (!term) {
+                    continue;
+                }
+                const value = inline && unit.test(formula) ? inline : cells[i + 1]?.text.match(energyAmount)?.[1];
+                if (!value || !/^\d[,.]\d{1,12}$/.test(value)) {
+                    return null;
+                }
+                const key = term === dispatch ? 'dispatch' : 'rate';
+                if (prices[key] && prices[key] !== value) {
+                    return null;
+                }
+                prices[key] = value;
+            }
+        }
+        return prices.rate && prices.dispatch ? prices : null;
+    }
+
+    function billPrices(pages, type) {
+        if (!type) {
+            return null;
+        }
+        const boxes = pages.filter(rows => rows.some(r => r.cells.some(c => /^box dell['’]offerta\b/i.test(c.text)
+            || /^formula prezzo per la quota consumi:/i.test(c.text))));
+        const cells = boxes.flatMap(rows => rows.flatMap(row => row.cells));
+        if (!cells.some(c => /^tipologia (?:di )?prezzo\b/i.test(c.text)) ||
+            !cells.some(c => /^(?:tipologia (?:di )?prezzo:\s*)?(?:offerta )?monorari[oa]$/i.test(c.text))) {
+            return null;
+        }
+        const dates = cells.filter(c => /^valori applicati nel periodo /i.test(c.text)).map(c => periodEnd(c.text));
+        if (dates.includes('')) {
+            return null;
+        }
+        const latest = dates.sort().at(-1);
+        const matches = boxes.map(rows => {
+            if (type === '02') {
+                return indexedBox(rows);
+            }
+            return fixedBox(rows, latest);
+        }).filter(Boolean);
+        if (matches.length !== 1) {
+            return null;
+        }
+        const prices = matches[0];
+        const monthly = monthlySales(pages, prices.period);
+        return monthly ? { ...prices, monthly, multiple: dates.length > 1 } : null;
+    }
+
+    function extractBill(pages) {
+        const fields = {};
+        const period = {};
+        const pods = new Set();
+        let electricity = false;
+        let hasText = false;
+        // Due valori diversi per lo stesso dato richiedono una verifica manuale.
+        const collect = target => (key, value) => {
+            if (value) {
+                target[key] = key in target && target[key] !== value ? '' : value;
+            }
+        };
+        const set = collect(fields);
+        const setPeriod = collect(period);
+        for (const rows of pages) {
+            for (const [index, row] of rows.entries()) {
+                for (const cell of row.cells) {
+                    const { text } = cell;
+                    hasText = true;
+                    for (const pod of text.matchAll(/\bIT\d{3}E\d{8,9}\b/gi)) {
+                        pods.add(pod[0].toUpperCase());
+                    }
+                    electricity ||= /\b(?:energia elettrica|potenza impegnata|kWh)\b/i.test(text);
+                    readSupply(rows, index, cell, set);
+                    const sinceStart = usageSinceStart.test(text);
+                    if (annualUsage.test(text) || sinceStart) {
+                        const lines = consumptionLines(rows, index, cell);
+                        // Le date possono essere stampate sotto il titolo.
+                        readConsumption(lines, sinceStart || shortPeriod(lines.join(' ')) ? setPeriod : set);
+                    }
+                }
+            }
+        }
+        if (pods.size > 1) {
+            throw new Error('multiple');
+        }
+        if (hasText && !electricity && !pods.size) {
+            throw new Error('unknown');
+        }
+        for (const profile of [fields, period]) {
+            if (!('annual' in profile) && bands.every(key => profile[key])) {
+                const total = bands.reduce((sum, key) => sum + wattHours(profile[key]), 0);
+                profile.annual = decimal(total / 1000);
+            }
+        }
+        // Il totale e le fasce devono riferirsi allo stesso periodo. I valori
+        // parziali restano quelli della bolletta, senza proiezioni su 12 mesi.
+        const hasAnnualData = ['annual', ...bands].some(key => key in fields);
+        const partial = !hasAnnualData && Object.values(period).some(Boolean);
+        if (partial) {
+            Object.assign(fields, period);
+        }
+        return { fields, partial, prices: billPrices(pages, fields.currentPriceType) };
+    }
+
+    async function readPages(pdf) {
+        if (pdf.numPages > 30) {
+            throw new Error('limit');
+        }
+        const pages = [];
+        let remaining = 60000;
+        for (let i = 1; i <= pdf.numPages; i++) {
+            const page = await pdf.getPage(i);
+            const { items } = await page.getTextContent();
+            remaining -= items.length;
+            if (remaining < 0) {
+                throw new Error('limit');
+            }
+            pages.push(pageRows(items));
+            page.cleanup();
+        }
+        return extractBill(pages);
+    }
+
+    async function readPdf(file) {
+        if (!file || file.size > 10 * 1024 * 1024 || await file.slice(0, 5).text() !== '%PDF-') {
+            throw new Error('invalid');
+        }
+        const pdfjs = await import('/vendor/pdfjs-6.5.438/pdf.min.mjs');
+        pdfjs.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs-6.5.438/pdf.worker.min.mjs';
+        const task = pdfjs.getDocument({
+            data: await file.arrayBuffer(),
+            disableFontFace: true,
+            useWasm: false,
+            useWorkerFetch: false,
+            verbosity: 0,
+        });
+        let timer;
+        const timeout = new Promise((resolve, reject) => {
+            timer = setTimeout(() => reject(new Error('limit')), 20000);
+        });
+        try {
+            return await Promise.race([task.promise.then(readPages), timeout]);
+        } finally {
+            clearTimeout(timer);
+            await task.destroy();
+        }
+    }
+
+    function clearLocality() {
+        locality.hidden = true;
+        locality.querySelector('span').textContent = '';
+        locality.querySelector('div').replaceChildren();
+    }
+
+    // Scarichiamo lo stesso elenco per tutti. Nessun dato del PDF viaggia nella richiesta.
+    async function resolveLocality(fields) {
+        const place = fields.municipality;
+        if (!place) {
+            return;
+        }
+        let towns;
+        try {
+            const response = await fetch('/localita-fornitura', {
+                mode: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(6000),
+            });
+            if (!response.ok) {
+                return;
+            }
+            const names = await response.json();
+            towns = names[place.toUpperCase()];
+        } catch {
+            // La verifica sul server resta disponibile anche se il browser non riceve l'elenco.
+            return;
+        }
+        if (!Array.isArray(towns) || !towns.length) {
+            return;
+        }
+        locality.hidden = false;
+        const message = towns.length === 1 ? locality.dataset.found : locality.dataset.choose;
+        locality.querySelector('span').textContent = message.replace('{place}', place);
+        if (towns.length === 1) {
+            fields.municipality = towns[0];
+            return;
+        }
+        fields.municipality = '';
+        for (const town of towns) {
+            const choice = document.createElement('button');
+            choice.type = 'button';
+            choice.className = 'btn btn-outline-primary btn-sm';
+            choice.textContent = town;
+            choice.addEventListener('click', () => {
+                municipality.value = town;
+                municipality.dispatchEvent(new Event('input', { bubbles: true }));
+                municipality.focus();
+            });
+            locality.querySelector('div').append(choice);
+        }
+    }
+
+    function clearReview() {
+        resetCheck();
+        clearLocality();
+        review.hidden = true;
+        form.reset();
+        form.querySelectorAll('select').forEach(select => select.dispatchEvent(new Event('change')));
+        form.querySelectorAll('.is-invalid, .is-valid').forEach(field => field.classList.remove('is-invalid', 'is-valid'));
+        form.querySelector('[data-partial]').hidden = true;
+        priceFields.hidden = priceFields.disabled = true;
+        usePrices.checked = false;
+        status.textContent = '';
+        upload.querySelector('[data-choose]').hidden = false;
+        upload.querySelector('[data-replace]').hidden = true;
+    }
+
+    function showReview({ fields, partial, prices }) {
+        for (const [key, value] of Object.entries(fields)) {
+            const field = form.elements.namedItem(key);
+            field.value = value;
+            if (field instanceof HTMLSelectElement) {
+                field.dispatchEvent(new Event('change'));
+            }
+        }
+        if (prices) {
+            priceFields.hidden = priceFields.disabled = false;
+            priceFields.dataset.mode = prices.mode;
+            priceFields.querySelector('[data-bill-period]').hidden = !prices.multiple;
+            form.elements.billRate.labels[0].textContent = usePrices.dataset[prices.mode];
+            form.elements.billRate.value = prices.rate;
+            form.elements.billDispatch.value = prices.dispatch;
+            form.elements.billMonthly.value = prices.monthly;
+            usePrices.checked = !prices.multiple;
+            togglePrices();
+        }
+        const empty = locality.hidden && !Object.values(fields).some(Boolean);
+        form.querySelector('[data-review-help]').hidden = empty;
+        form.querySelector('[data-unreadable]').hidden = !empty;
+        form.querySelector('[data-partial]').hidden = !partial;
+        upload.querySelector('[data-choose]').hidden = true;
+        upload.querySelector('[data-replace]').hidden = false;
+        review.hidden = false;
+        document.getElementById('bill-title').focus({ preventScroll: true });
+        review.scrollIntoView({ block: 'start' });
+    }
+
+    async function loadBill(files) {
+        if (fileInput.disabled || !files.length) {
+            return;
+        }
+        const file = files.length === 1 ? files[0] : null;
+        fileInput.value = '';
+        clearReview();
+        fileInput.disabled = true;
+        upload.setAttribute('aria-busy', 'true');
+        status.classList.remove('text-danger');
+        status.textContent = status.dataset.loading;
+        try {
+            const bill = await readPdf(file);
+            await resolveLocality(bill.fields);
+            status.textContent = '';
+            showReview(bill);
+        } catch (error) {
+            const reason = error.name === 'PasswordException' ? 'locked' : error.message;
+            const key = ['invalid', 'locked', 'limit', 'unknown', 'multiple'].includes(reason) ? reason : 'failed';
+            status.classList.add('text-danger');
+            status.textContent = status.dataset[key];
+        } finally {
+            upload.removeAttribute('aria-busy');
+            fileInput.disabled = false;
+        }
+    }
+
+    // Sommiamo in Wh per evitare errori di arrotondamento tra i tre decimali.
+    function wattHours(value) {
+        return Math.round(Number(value.replace(',', '.')) * 1000);
+    }
+
+    function checkValues() {
+        const invalid = Array.from(form.elements).filter(field => field.willValidate && !field.validity.valid);
+        if (invalid.length) {
+            return { invalid, message: check.dataset.required };
+        }
+        const filled = bands.map(key => form.elements[key]).filter(field => field.value);
+        if (filled.length > 0 && filled.length < 3) {
+            return { invalid: bands.map(key => form.elements[key]).filter(field => !field.value), message: check.dataset.bands };
+        }
+        if (filled.length && filled.reduce((sum, field) => sum + wattHours(field.value), 0) !== wattHours(form.elements.annual.value)) {
+            return { invalid: [form.elements.annual, ...filled], message: check.dataset.sum };
+        }
+        return { invalid: [], message: '' };
+    }
+
+    function resetCheck() {
+        comparison?.abort();
+        comparison = null;
+        submit.disabled = false;
+        form.removeAttribute('aria-busy');
+        results.hidden = true;
+        results.replaceChildren();
+        check.textContent = '';
+        check.classList.remove('text-danger');
+        form.querySelectorAll('.is-invalid').forEach(field => {
+            field.classList.remove('is-invalid');
+            field.removeAttribute('aria-invalid');
+        });
+        form.querySelector('[data-field-warning]')?.remove();
+    }
+
+    function showWarning(message, invalid = []) {
+        check.classList.add('text-danger');
+        check.textContent = message;
+        invalid.forEach(field => {
+            field.classList.add('is-invalid');
+            field.setAttribute('aria-invalid', 'true');
+        });
+        if (invalid.length) {
+            const warning = document.createElement('div');
+            warning.className = 'text-danger small mt-1';
+            warning.dataset.fieldWarning = '';
+            warning.textContent = message;
+            invalid[0].closest('.app-form-field')?.append(warning);
+            const surface = invalid[0].closest('[data-single-select]')?.querySelector('[data-single-select-surface]');
+            (surface || invalid[0]).focus();
+        }
+    }
+
+    async function compareOffers(page = '') {
+        if (comparison) {
+            return;
+        }
+        resetCheck();
+        const { invalid, message } = checkValues();
+        if (invalid.length) {
+            showWarning(message, invalid);
+            return;
+        }
+
+        const url = new URL(form.action);
+        if (page) {
+            url.searchParams.set('page', page);
+        }
+        const body = new URLSearchParams();
+        for (const name of ['_csrf', 'municipality', 'residence', 'power', 'annual', ...bands, 'code', 'currentPriceType']) {
+            body.set(name, form.elements[name].value.trim());
+        }
+        if (!priceFields.disabled && usePrices.checked) {
+            body.set('billMode', priceFields.dataset.mode);
+            for (const name of ['billRate', 'billMonthly', 'billDispatch']) {
+                body.set(name, form.elements[name].value.trim());
+            }
+        }
+        comparison = new AbortController();
+        const { signal } = comparison;
+        submit.disabled = true;
+        form.setAttribute('aria-busy', 'true');
+        check.textContent = check.dataset.loading;
+        try {
+            const response = await fetch(url, {
+                method: 'POST', headers: { Accept: 'application/json' }, body, signal, mode: 'same-origin', redirect: 'error',
+            });
+            const data = await response.json();
+            if (signal.aborted) {
+                return;
+            }
+            if (data.errors) {
+                const fields = Object.keys(data.errors).map(name => form.elements.namedItem(name)).filter(Boolean);
+                showWarning(Object.values(data.errors)[0][0], fields);
+            } else if (!response.ok || !data.html) {
+                showWarning(data.warning || check.dataset.failed);
+            } else {
+                check.textContent = '';
+                results.innerHTML = data.html;
+                results.hidden = false;
+                results.querySelector('h2').focus({ preventScroll: true });
+                results.scrollIntoView({ block: 'start' });
+            }
+        } catch {
+            if (!signal.aborted) {
+                showWarning(check.dataset.failed);
+            }
+        } finally {
+            if (!signal.aborted) {
+                comparison = null;
+                submit.disabled = false;
+                form.removeAttribute('aria-busy');
+            }
+        }
+    }
+
+    municipality.addEventListener('input', clearLocality);
+    function togglePrices() {
+        for (const field of priceFields.querySelectorAll('input:not([type=checkbox])')) {
+            field.disabled = !usePrices.checked;
+        }
+    }
+
+    usePrices.addEventListener('change', togglePrices);
+    form.elements.code.addEventListener('input', () => {
+        usePrices.checked = false;
+        togglePrices();
+    });
+    form.elements.currentPriceType.addEventListener('change', () => {
+        if (!priceFields.hidden) {
+            const type = priceFields.dataset.mode === 'pun' ? '02' : '01';
+            priceFields.disabled = form.elements.currentPriceType.value !== type;
+        }
+    });
+    form.addEventListener('input', resetCheck);
+    form.addEventListener('change', resetCheck);
+    form.addEventListener('submit', event => {
+        event.preventDefault();
+        compareOffers();
+    });
+    results.addEventListener('click', event => {
+        const link = event.target.closest('.app-admin-grid__pager a');
+        if (link) {
+            event.preventDefault();
+            compareOffers(new URL(link.href).searchParams.get('page'));
+        }
+    });
+    form.querySelector('[data-remove]').addEventListener('click', () => {
+        clearReview();
+        fileInput.focus();
+    });
+    upload.addEventListener('dragover', event => {
+        event.preventDefault();
+        upload.classList.add('is-dragging');
+    });
+    upload.addEventListener('dragleave', () => upload.classList.remove('is-dragging'));
+    upload.addEventListener('drop', event => {
+        event.preventDefault();
+        upload.classList.remove('is-dragging');
+        loadBill(event.dataTransfer.files);
+    });
+    fileInput.addEventListener('change', () => loadBill(fileInput.files));
+    fileInput.disabled = false;
+})();

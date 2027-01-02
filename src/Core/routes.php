@@ -46,7 +46,6 @@ use Yiisoft\Router\Route;
 // May contain Route or Group instances.
 return [
     Route::get('/')
-        ->middleware(RedirectGuestToLoginMiddleware::class)
         ->action(HomeIndexAction::class)
         ->name('home'),
     Route::get('/language/{locale:[a-z]{2}}')

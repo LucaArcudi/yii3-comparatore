@@ -18,7 +18,7 @@ final class EnergyRoutesCest
             assertSame(302, $response->getStatusCode());
             assertSame('/login', $response->getHeaderLine('Location'));
         }
-        foreach (['catalog', 'offer', 'inspection', 'import-log'] as $section) {
+        foreach (['catalog', 'offer', 'inspection', 'import-log', 'import-log/locality'] as $section) {
             foreach (['', '/view/1'] as $path) {
                 $response = $tester->sendRequest(new ServerRequest(uri: '/energy/' . $section . $path));
                 assertSame(302, $response->getStatusCode());

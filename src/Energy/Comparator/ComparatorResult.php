@@ -19,6 +19,7 @@ final class ComparatorResult
     public array $excluded = [];
     public int $cheaper = 0;
     public ?BigDecimal $lossRate = null;
+    public ?BigDecimal $catalogReference = null;
 
     public function __construct(
         public readonly ?BigDecimal $reference,

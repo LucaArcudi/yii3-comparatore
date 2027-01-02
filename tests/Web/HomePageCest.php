@@ -8,12 +8,32 @@ use App\Tests\Support\WebTester;
 
 final class HomePageCest
 {
-    public function base(WebTester $I): void
+    public function reviewStartsHiddenWithNoSampleValues(WebTester $I): void
     {
-        $I->wantTo('guest users are redirected from the home page to login.');
         $I->amOnPage('/');
-        $I->expectTo('be redirected to the login page.');
+        $I->seeElement('#bill-pdf[type=file]');
+        $I->dontSeeElement('form input[type=file]');
+        $I->seeElement('.app-public-steps + #bill-review[hidden] form');
+        $I->seeElement('#bill-review input[type=text][name=code]');
+        foreach (['municipality', 'power', 'annual', 'f1', 'f2', 'f3', 'offerName', 'code'] as $name) {
+            $I->seeInField($name, '');
+        }
+    }
+
+    public function openLogin(WebTester $I): void
+    {
+        $I->amOnPage('/');
+        $I->see('Quanto puoi risparmiare', 'h1');
+        $I->click('Accedi');
         $I->seeInCurrentUrl('/login');
-        $I->see('Email');
+        $I->seeElement('form[action="/login"]');
+    }
+
+    public function openRegistration(WebTester $I): void
+    {
+        $I->amOnPage('/');
+        $I->click('Registrati');
+        $I->seeInCurrentUrl('/register');
+        $I->seeElement('form[action="/register"]');
     }
 }

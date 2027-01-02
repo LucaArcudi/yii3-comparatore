@@ -23,7 +23,7 @@ final class NotFoundHandlerCest
         $I->amOnPage('/non-existent-page');
         $I->canSeeResponseCodeIs(404);
         $I->click('Torna alla home');
-        $I->expectTo('be redirected to login because dashboard is protected.');
-        $I->seeInCurrentUrl('/login');
+        $I->seeCurrentUrlEquals('/');
+        $I->see('Quanto puoi risparmiare', 'h1');
     }
 }
