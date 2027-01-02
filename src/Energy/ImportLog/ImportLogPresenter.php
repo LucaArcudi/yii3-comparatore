@@ -20,6 +20,7 @@ final readonly class ImportLogPresenter
             ImportLogEntity::PUN => Translate::t('Storico PUN'),
             ImportLogEntity::TARIFF => Translate::t('Tariffe elettriche'),
             ImportLogEntity::ISTAT => Translate::t('Comuni ISTAT'),
+            ImportLogEntity::LOCALITY => Translate::t('Località ISTAT'),
         ];
     }
 
@@ -38,6 +39,7 @@ final readonly class ImportLogPresenter
             ImportLogEntity::PUN => Translate::t('Mensilità lette'),
             ImportLogEntity::TARIFF => Translate::t('Tariffe lette'),
             ImportLogEntity::ISTAT => Translate::t('Comuni letti'),
+            ImportLogEntity::LOCALITY => Translate::t('Località lette'),
             default => Translate::t('Lette'),
         };
         if ($type === ImportLogEntity::ISTAT) {
@@ -66,7 +68,7 @@ final readonly class ImportLogPresenter
     public static function operations(string $type): array
     {
         return match ($type) {
-            ImportLogEntity::CATALOG => [
+            ImportLogEntity::CATALOG, ImportLogEntity::LOCALITY => [
                 'new' => Translate::t('Nuova'),
                 'changed' => Translate::t('Modificata'),
                 'removed' => Translate::t('Uscita'),

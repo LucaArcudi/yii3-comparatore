@@ -3,6 +3,44 @@
 Applicazione web sviluppata con Yii3 per il confronto delle offerte
 di energia elettrica e l'analisi dei costi nel medio periodo.
 
+## Confronto delle offerte dalla bolletta
+
+Apri `/` senza una sessione attiva e scegli o trascina una bolletta luce in PDF
+(massimo 10 MB e 30 pagine). Il browser legge il testo con [PDF.js](docs/assets/README.md#pdfjs-per-la-home-pubblica).
+Il PDF resta sul dispositivo. **Rimuovi PDF** azzera il modulo e i risultati.
+
+Dopo la lettura, la pagina scorre al modulo sotto **Come funziona**.
+Verifica comune, residenza, potenza, consumi annui e dati dell’offerta.
+Il lettore segue le intestazioni delle tabelle anche quando il comune
+è sotto il CAP, i kW sono sotto il titolo o i kWh sono separati dal numero.
+Se trova valori discordanti per uno stesso campo, lo lascia da verificare.
+Se l’indirizzo riporta una frazione, il browser cerca il comune usando
+località e provincia nell’[elenco ISTAT](docs/energy-import.md#località-istat).
+Quando più comuni sono compatibili, scegli quello della fornitura.
+Se la località manca dall’elenco, puoi sempre correggere il campo a mano.
+Il modulo dà la precedenza ai consumi annui. Se la bolletta riporta solo
+consumi parziali, precompila il totale e le fasce disponibili e segnala
+che coprono solo una parte dell’anno. Il confronto usa i valori che
+confermi nel modulo, senza proiettarli su dodici mesi.
+Puoi indicare il solo totale oppure aggiungere tutte e tre le fasce.
+Per le scansioni senza testo e i formati non riconosciuti può essere
+necessario compilare i campi a mano.
+
+**Controlla i campi** segnala dati mancanti o incoerenti. Quando i campi
+sono completi, il browser invia al sito comune, residenza, potenza, consumi,
+codice offerta, tipo di prezzo ed eventuali prezzi confermati per il
+[confronto pubblico](docs/energy-import.md#confronto-pubblico).
+Se il PDF espone le componenti di vendita monorarie supportate, verifica
+prezzo fisso o spread sul PUN, dispacciamento e quota fissa. Il sistema può
+stimare il risparmio anche se il contratto manca dall’archivio. In presenza
+di più periodi conferma i prezzi dell’ultimo prima di utilizzarli.
+Senza questi importi si cerca il contratto nello storico. Se la spesa attuale
+resta incerta, puoi consultare i costi delle alternative. Modificare un campo
+cancella i risultati precedenti.
+
+**Accedi** e **Registrati** aprono le pagine esistenti. Dopo l’accesso, `/`
+mostra la dashboard del gestionale.
+
 # Yii3 Template
 
 > Questo template è fornito "così com'è".
@@ -23,6 +61,9 @@ Il modulo `Energy` importa le offerte elettriche del mercato libero dal Portale
 Offerte e conserva su MySQL lo storico di condizioni e prezzi. Dopo l'avvio
 e le migrazioni, `docker compose exec app ./yii energy:import` acquisisce
 l'ultima edizione. Le esecuzioni successive recuperano le nuove edizioni in ordine.
+Per aggiungere le edizioni precedenti fino a gennaio 2022 esegui una tantum
+[`energy:import-history`](docs/energy-import.md#recupero-storico).
+Con `--dry-run` controlli le date e con `--limit=30` importi un lotto.
 
 Con il ruolo `ADMIN` apri **Dati → Cataloghi** per consultare le edizioni
 acquisite. In **Dati → Offerte** puoi cercare un codice, consultare i prezzi
@@ -34,7 +75,8 @@ delle variazioni.
 In **Analisi → Comparatore** scegli il comune, il tipo di cliente e l’operazione.
 Inserisci potenza e consumi annui per confrontare le offerte disponibili.
 Puoi indicare il contratto attuale per stimare il risparmio sulle voci
-confrontabili. La stima esclude rete, oneri di sistema, accise e IVA.
+confrontabili. Per le utenze domestiche la stima include rete, oneri,
+accise e IVA quando i parametri necessari sono disponibili.
 Il cron di `energy:import` carica anche i [comuni ISTAT](docs/energy-import.md#comuni-istat)
 al primo avvio e li ricontrolla ogni sette giorni.
 La [guida al comparatore](docs/energy-import.md#comparatore) spiega come

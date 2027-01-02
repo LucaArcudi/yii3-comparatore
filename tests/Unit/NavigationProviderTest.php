@@ -61,6 +61,7 @@ final class NavigationProviderTest extends Unit
         ], self::urls($groups['Dati']));
         self::assertSame([
             '/energy/import-log/catalog', '/energy/import-log/pun', '/energy/import-log/tariff', '/energy/import-log/istat',
+            '/energy/import-log/locality',
         ], self::urls($groups['Importazioni']));
     }
 

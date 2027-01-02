@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Energy\Catalog;
 
+use App\Energy\Offer\OfferEntity;
 use App\Energy\Offer\OfferInput;
 use DomainException;
 use Generator;
@@ -59,10 +60,11 @@ final class CatalogXmlReader
                 }
 
                 $offer = new OfferInput($node, $xml);
-                if (isset($seen[$offer->code])) {
+                $key = OfferEntity::key($offer->code, $offer->sellerVat);
+                if (isset($seen[$key])) {
                     throw new DomainException("COD_OFFERTA duplicato: $offer->code.");
                 }
-                $seen[$offer->code] = true;
+                $seen[$key] = true;
                 yield $offer;
             }
 

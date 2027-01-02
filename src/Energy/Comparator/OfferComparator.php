@@ -23,19 +23,29 @@ final readonly class OfferComparator
 {
     public function __construct(private OfferReader $offers, private TariffReader $tariffs) {}
 
-    /** @param array<int,array> $versions */
-    public function compare(ComparatorInput $input, MunicipalityEntity $town, string $edition, string $now, array $versions): ComparatorResult
-    {
+    /** Il chiamante seleziona la versione del contratto solo se identificata con certezza. */
+    public function compare(
+        ComparatorInput $input,
+        MunicipalityEntity $town,
+        string $edition,
+        string $now,
+        ?array $catalogContract,
+        string $excludeCode = '',
+    ): ComparatorResult {
         $profile = $input->profile();
         $pun = $input->simulation->toIndexPrice();
         $rates = $this->tariffs->forEdition($edition);
-        $result = $this->reference($input, $profile, $pun, $rates, $versions);
+        $manual = in_array($input->current->contract, CurrentContractInput::MANUAL, true);
+        $result = $this->reference($input, $profile, $pun, $rates, $manual ? null : $catalogContract);
+        if ($manual && $catalogContract !== null && $result->reference !== null) {
+            $result->catalogReference = $this->reference($input, $profile, $pun, $rates, $catalogContract)->reference;
+        }
         $result->lossRate = $rates->values['lambda'] ?? null;
         $eligibility = new OfferEligibility($input, $town, $profile);
         $candidates = $this->offers->candidates($edition, $now, $input->customer, $input->priceType);
         foreach ($candidates as $row) {
             $version = (int) $row['version_id'];
-            if ($input->current->contract === 'catalog' && $version === (int) $input->current->version) {
+            if ($version === (int) ($catalogContract['version_id'] ?? 0) || $row['code'] === $excludeCode) {
                 continue;
             }
             $offer = new SimpleXMLElement((string) $row['source_xml'], LIBXML_NONET, false, CatalogXmlReader::XML_NAMESPACE);
@@ -71,22 +81,21 @@ final readonly class OfferComparator
         return $result;
     }
 
-    /** @param array<int,array> $versions */
     private function reference(
         ComparatorInput $input,
         ConsumptionProfile $profile,
         BigDecimal|BigRational|null $pun,
         TariffRates $rates,
-        array $versions,
+        ?array $catalogContract,
     ): ComparatorResult {
         $current = $input->current;
         if ($input->customer === '01' && $rates->missingDomestic() !== []) {
             return new ComparatorResult(null, null, missingDomesticRates: true);
         }
-        if ($current->contract === 'none') {
+        if ($catalogContract === null && $current->contract === 'none') {
             return new ComparatorResult(null, null);
         }
-        if ($current->contract !== 'catalog') {
+        if ($catalogContract === null) {
             if ($current->contract === 'pun' && $pun !== null) {
                 $pun = $rates->punWithLosses($pun);
             }
@@ -97,8 +106,8 @@ final readonly class OfferComparator
             }
             return new ComparatorResult($bill?->total ?? $sales, null, $bill);
         }
-        $id = (int) $current->version;
-        $version = $this->offers->getView((int) $versions[$id]['id'], $id);
+        $id = (int) $catalogContract['version_id'];
+        $version = $this->offers->getView((int) $catalogContract['id'], $id);
         if ($version === null) {
             return new ComparatorResult(null, null);
         }

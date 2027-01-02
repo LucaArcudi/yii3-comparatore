@@ -13,6 +13,7 @@ final class CatalogEntity extends BaseEntity
         public string $fileName,
         public string $fileSha256,
         public ?int $id = null,
+        public bool $isBackfill = false,
     ) {
         parent::__construct();
     }

@@ -62,7 +62,7 @@ final readonly class ViewAction
             ImportLogEntity::CATALOG => $this->offers->canAccess(),
             ImportLogEntity::PUN => $this->prices->canAccess(),
             ImportLogEntity::TARIFF => $this->tariffs->canAccess(),
-            ImportLogEntity::ISTAT => $this->municipalities->canAccess(),
+            ImportLogEntity::ISTAT, ImportLogEntity::LOCALITY => $this->municipalities->canAccess(),
             default => false,
         };
         $recoveredCount = $showChanges ? $this->changes->recoveredCount($row) : null;

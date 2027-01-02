@@ -6,6 +6,7 @@ namespace App\Energy\Catalog\Commands;
 
 use App\Energy\Catalog\CatalogImporter;
 use App\Energy\ImportLog\ImportLogEntity;
+use App\Energy\Municipality\LocalityImporter;
 use App\Energy\Municipality\MunicipalityImporter;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -21,6 +22,7 @@ final class ImportCommand extends Command
     public function __construct(
         private readonly CatalogImporter $importer,
         private readonly MunicipalityImporter $municipalities,
+        private readonly LocalityImporter $localities,
     ) {
         parent::__construct();
     }
@@ -44,6 +46,10 @@ final class ImportCommand extends Command
             $update = $this->municipalities->refreshIfDue();
             if ($update !== null) {
                 $logs[] = $update;
+            }
+            $places = $this->localities->refreshIfDue();
+            if ($places !== null) {
+                $logs[] = $places;
             }
         }
         $status = self::SUCCESS;

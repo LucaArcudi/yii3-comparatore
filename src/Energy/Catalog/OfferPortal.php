@@ -25,7 +25,7 @@ final class OfferPortal
             throw new DomainException('Data dei parametri non valida.');
         }
         return $this->request(self::BASE_URL . '/resources/opendata/csv/parametriML/'
-            . $date->format('Y_m') . '/PO_Parametri_Mercato_Libero_E_' . $date->format('Ymd') . '.csv');
+            . $date->format('Y_n') . '/PO_Parametri_Mercato_Libero_E_' . $date->format('Ymd') . '.csv');
     }
 
     /** @return array{string, string} Nome del file e contenuto del CSV degli indici. */
@@ -76,25 +76,35 @@ final class OfferPortal
             return [$latest];
         }
 
+        $editions = $this->archive($lastDate, $latest->editionDate);
+        unset($editions[$lastDate]);
+
+        return array_values($editions);
+    }
+
+    /** @return array<string,CatalogInput> Solo le edizioni pubblicate, estremi inclusi. */
+    public function archive(string $from, string $to): array
+    {
         // Il form dell'archivio restituisce anche i link della pagina principale.
         $archive = $this->request(self::PAGE, [
             CURLOPT_POSTFIELDS => http_build_query([
                 'tipologia' => 'ML',
                 'tipoOfferta' => 'elettrico',
                 'periodoRiferimento' => 'intervalloTemporale',
-                'dateDa' => $last->format('d/m/Y'),
-                'dateA' => (new DateTimeImmutable($latest->editionDate))->format('d/m/Y'),
+                'dateDa' => (new DateTimeImmutable($from))->format('d/m/Y'),
+                'dateA' => (new DateTimeImmutable($to))->format('d/m/Y'),
             ]),
+            CURLOPT_MAXFILESIZE => 16 * 1024 * 1024,
         ]);
         $editions = $this->editions($archive);
-        if (!isset($editions[$lastDate], $editions[$latest->editionDate])) {
+        if (!isset($editions[$from], $editions[$to])) {
             throw new DomainException('Archivio incompleto. Verificare le edizioni intermedie.');
         }
 
-        return array_values(array_filter(
+        return array_filter(
             $editions,
-            static fn(CatalogInput $input): bool => $input->editionDate > $lastDate && $input->editionDate <= $latest->editionDate,
-        ));
+            static fn(CatalogInput $input): bool => $input->editionDate >= $from && $input->editionDate <= $to,
+        );
     }
 
     /** @return non-empty-array<string, CatalogInput> */
@@ -121,7 +131,8 @@ final class OfferPortal
             throw new DomainException('Impossibile creare il file temporaneo.');
         }
 
-        $month = str_replace('-', '_', substr($input->editionDate, 0, 7));
+        // Il portale usa 2027_1 nella directory e 20270101 nel nome del file.
+        $month = (new DateTimeImmutable($input->editionDate))->format('Y_n');
         $url = self::DIRECTORY . $month . '/' . $input->fileName;
         try {
             $file = fopen($path, 'wb');
@@ -129,7 +140,11 @@ final class OfferPortal
                 throw new DomainException('Impossibile scrivere il catalogo.');
             }
             try {
-                $this->request($url, [CURLOPT_FILE => $file, CURLOPT_MAXFILESIZE => 128 * 1024 * 1024]);
+                $this->request($url, [
+                    CURLOPT_FILE => $file,
+                    CURLOPT_MAXFILESIZE => 128 * 1024 * 1024,
+                    CURLOPT_TIMEOUT => 480,
+                ]);
             } finally {
                 fclose($file);
             }

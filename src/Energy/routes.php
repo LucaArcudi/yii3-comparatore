@@ -15,6 +15,12 @@ use Yiisoft\Http\Method;
 use Yiisoft\Router\Route;
 
 return [
+    Route::get('/localita-fornitura')
+        ->action(MunicipalityActions\LocalityNamesAction::class)
+        ->name('energy/municipality/public-localities'),
+    Route::post('/confronta-offerte')
+        ->action(ComparatorActions\PublicComparisonAction::class)
+        ->name('energy/comparator/public'),
     Route::get('/energy/catalog')
         ->middleware(RedirectGuestToLoginMiddleware::class)
         ->action(CatalogActions\IndexAction::class)
@@ -59,11 +65,11 @@ return [
         ->middleware(RedirectGuestToLoginMiddleware::class)
         ->action(MunicipalityActions\IndexAction::class)
         ->name('energy/municipality/index'),
-    Route::get('/energy/import-log/{type:catalog|pun|tariff|istat}')
+    Route::get('/energy/import-log/{type:catalog|pun|tariff|istat|locality}')
         ->middleware(RedirectGuestToLoginMiddleware::class)
         ->action(ImportLogActions\IndexAction::class)
         ->name('energy/import-log/type'),
-    Route::get('/energy/import-log/{type:catalog|pun|tariff|istat}/view/{id:\d+}')
+    Route::get('/energy/import-log/{type:catalog|pun|tariff|istat|locality}/view/{id:\d+}')
         ->middleware(RedirectGuestToLoginMiddleware::class)
         ->action(ImportLogActions\ViewAction::class)
         ->name('energy/import-log/report'),

@@ -13,8 +13,8 @@ Nel progetto Docker avviato, applica le migrazioni.
 docker compose exec app ./yii migrate:up -y
 ```
 
-**Scegli da quale edizione iniziare prima del primo import.** Senza argomenti
-il comando parte dall'ultima edizione disponibile. In seguito consulta il
+Senza argomenti il comando parte dall'ultima edizione disponibile.
+Puoi aggiungere le edizioni precedenti con il [recupero storico](#recupero-storico). In seguito consulta il
 portale e recupera in ordine cronologico le edizioni successive all'ultima
 registrata. Se la fonte non è raggiungibile, l'esecuzione fallisce e si può
 ripetere lo stesso comando.
@@ -36,12 +36,68 @@ Puoi passare più percorsi locali allo stesso comando. In questo caso legge solo
 i file indicati e li ordina per la data nel nome `PO_Offerte_E_MLIBERO_AAAAMMGG.xml`.
 Se carichi direttamente il 18 e il 25, **lo storico conterrà due osservazioni**.
 Per includere i giorni intermedi bisogna importarli prima del 25. Un'edizione
-precedente all'ultima acquisita non può essere inserita retroattivamente.
+intermedia tra due date già registrate non può essere aggiunta con questi comandi.
 
 Per l'esecuzione giornaliera il cron dell'host richiama il comando senza
 argomenti. Il progetto lascia la pianificazione all'host. Su un VPS con fuso
 `Europe/Berlin` o `Europe/Rome` la pianificazione `15 7 * * *` segue le 07:15
 italiane anche al cambio d'ora.
+
+## Recupero storico
+
+La migrazione `M202701020002EnergyCatalogHistory` aggiorna le chiavi delle
+offerte senza sostituire gli identificativi. Dopo il deploy verifica i due
+comandi giornalieri. Le directory mensili di XML e CSV sul Portale usano il
+mese senza zero iniziale, ad esempio `2027_1`. La data nel nome del file
+conserva tutte le otto cifre. Sul VPS esegui i comandi nella directory di deploy.
+
+```bash
+cd /opt/yii3-comparatore
+docker compose --env-file .env.prod -f docker/prod/compose.yml -f docker/prod/compose.local.yml exec -T app ./yii energy:import
+docker compose --env-file .env.prod -f docker/prod/compose.yml -f docker/prod/compose.local.yml exec -T app ./yii energy:import-tariffs
+docker compose --env-file .env.prod -f docker/prod/compose.yml -f docker/prod/compose.local.yml exec -T app ./yii energy:import-history --dry-run
+```
+
+L’anteprima legge solo l’indice ufficiale. Mostra il numero di XML disponibili
+prima del primo catalogo in MySQL e le date senza collegamento. Il 2 gennaio 2027
+l’archivio non elencava le edizioni dal 19 al 26 aprile 2022 e del 10 gennaio
+2025. I giorni assenti restano senza osservazione.
+
+Per il recupero completo esegui una volta il comando seguente. Non occorre
+un altro cron. Può durare molte ore. Usa una sessione persistente, ad esempio
+con `tmux`, se chiudi la connessione SSH.
+
+```bash
+docker compose --env-file .env.prod -f docker/prod/compose.yml -f docker/prod/compose.local.yml exec -T app ./yii energy:import-history
+```
+
+- Il comando parte dal giorno pubblicato prima della prima edizione registrata
+  e procede a ritroso fino al **1° gennaio 2022** incluso. Richiede almeno
+  un’edizione iniziale. Puoi scegliere un altro estremo pubblicato con
+  `--from=2025-01-01` o limitare la singola esecuzione con `--limit=30`.
+- Ogni file viene scaricato separatamente e rimosso dopo la lettura. Il comando
+  acquisisce il blocco solo per verificare e scrivere l’edizione. In caso di
+  errore o conflitto interrompe il lotto. Rilancia lo stesso comando per
+  ripartire dalla prima data mancante. Per una forte variazione già verificata
+  con la fonte puoi usare `--limit=1 --expected-count=N` sostituendo `N`
+  con il conteggio verificato.
+- Una versione invariata estende all’indietro il proprio intervallo. Una versione
+  diversa si chiude all’edizione successiva. Le offerte correnti conservano
+  gli ID. **Importazioni → Offerte** mostra un log per XML. Si aggiornano nella
+  stessa transazione i contatori dell’edizione successiva e gli eventuali
+  rientri, in ordine di calendario.
+- Il recupero importa le condizioni dei venditori. La classifica usa sempre
+  i parametri dell’ultima edizione per il contratto e per le alternative.
+  Le edizioni storiche hanno `is_backfill = 1` e non accodano migliaia di CSV
+  al cron delle tariffe. Per una simulazione con i parametri dell’epoca puoi
+  richiedere `energy:import-tariffs --date=AAAA-MM-GG` se le fonti pubblicano
+  i dati necessari.
+- La coppia `PIVA_UTENTE` e `COD_OFFERTA` distingue i venditori che usavano
+  lo stesso codice. Il primo XML del 2022 contiene 953 offerte per 913 codici
+  distinti. Si veda l’identificazione dell’offerta nelle
+  [specifiche SII v5.1 del 23 dicembre 2026](https://siiportale.acquirenteunico.it/processi/trasversali/mercato-retail)
+  (p. 21). Nei file storici si conserva anche una scheda priva di
+  `ComponenteImpresa`. I prezzi mancanti impediscono la stima.
 
 ## Comuni ISTAT
 
@@ -81,6 +137,55 @@ al massimo il 10% dei codici attivi. Una riorganizzazione oltre questa soglia
 richiede una verifica della fonte. Un errore mantiene l’ultima anagrafica
 valida e i cataloghi già acquisiti. Il comando segnala l’errore con codice
 di uscita 1 e il cron ritenta al prossimo avvio.
+
+## Località ISTAT
+
+La migrazione `M202701020001EnergyLocalities` aggiunge le località abitate e
+lo storico delle variazioni. Dopo i comuni, il cron esistente di `energy:import`
+controlla anche le località. Le aggiorna al primo passaggio, dopo 30 giorni
+e quando un’importazione modifica i comuni. Se il tentativo fallisce, conserva
+l’ultima versione e riprova al passaggio successivo. L’importazione di XML
+locali non accede al sito ISTAT.
+
+Per anticipare il controllo in sviluppo, con i [comuni](#comuni-istat) già presenti, esegui
+
+```bash
+docker compose exec -T app ./yii energy:import-localities
+```
+
+In produzione, dopo il deploy, il comando equivalente è
+
+```bash
+docker compose --env-file .env.prod -f docker/prod/compose.yml -f docker/prod/compose.local.yml exec -T app ./yii energy:import-localities
+```
+
+La fonte è [ISTAT, Basi territoriali definitive, Località puntuali italiane 2021](https://www.istat.it/notizia/basi-territoriali-e-variabili-censuarie/).
+Il comando scarica lo [ZIP nazionale](https://www.istat.it/storage/cartografia/basi_territoriali/2021/LocalitaPuntuali_21.zip)
+e legge `Localita_2021_Point.csv` (tabulato, Windows-1252). Se la connessione
+si interrompe e il server ha dichiarato dimensione e identificativo ETag,
+può riprendere il trasferimento dello stesso archivio fino a cinque tentativi
+complessivi. Per lavorare offline passa come argomento il percorso del file
+ZIP o del CSV originale nel container. Il controllo automatico riguarda
+le revisioni di questa edizione. Per passare a una nuova base territoriale
+occorre verificarne il tracciato e aggiornare la fonte.
+
+Il lettore conserva centri e nuclei abitati (`TIPO_LOC` 1 e 2), escludendo
+le denominazioni generiche di case sparse. Ricostruisce le sei cifre di
+`PRO_COM` e le undici di `LOC_ID` mantenendo gli zeri iniziali. Verifica
+l’univocità dei codici, la copertura di almeno 7.000 comuni e di tutte le
+20 regioni. Le località senza un comune attivo vengono contate nel messaggio
+del log e restano escluse. Se superano il 10% o scomparirebbe oltre il 10%
+delle località attive, l’aggiornamento si ferma prima di modificare i dati.
+
+Quando legge una località dalla bolletta, il browser scarica da
+`GET /localita-fornitura` lo stesso elenco di nomi per tutti, senza inviare
+l’indirizzo, il CAP o la provincia. Il comune attivo ha precedenza. Per le
+frazioni servono nome e provincia. A parità di nome e provincia si propone
+una scelta solo se ci sono comuni distinti. Per esempio, San Pantaleone (RC)
+corrisponde a San Lorenzo, mentre San Pantaleone (BG) corrisponde a Grumello
+del Monte. Si può correggere il campo anche dopo il riconoscimento automatico.
+Il server verifica di nuovo il comune al momento del confronto e può risolvere
+una frazione anche se il browser non ha ricevuto l’elenco.
 
 ## Storico PUN
 
@@ -160,9 +265,9 @@ Il codice di uscita è 1 se almeno un import fallisce. Si possono ritentare le
 date mancanti con lo stesso comando. Un’esecuzione senza cataloghi lo segnala
 e termina senza scaricare dati.
 
-Al primo avvio dopo l’aggiornamento il comando completa anche le edizioni
-storiche, finché i relativi CSV sono disponibili sul Portale. Non occorrono
-nuovi cron o migrazioni. Se manca il fattore di perdita di rete `lambda`
+Il comando completa anche le vecchie edizioni acquisite con `energy:import`,
+finché i relativi CSV sono disponibili sul Portale. Le edizioni del
+[recupero storico](#recupero-storico) sono escluse dal recupero automatico. Se manca il fattore di perdita di rete `lambda`
 oppure un parametro domestico, il log ne indica
 il codice. Si conservano gli altri valori validi e si riprova al prossimo
 avvio. Uno zero pubblicato è un valore valido. Nessun campo mancante viene
@@ -281,7 +386,7 @@ della destinazione.
 2. Entrando direttamente in **Offerte** trovi le offerte presenti nell’ultima
    edizione. In **Filtri** puoi scegliere un’altra edizione, tutti i codici
    oppure solo quelli usciti. Queste ultime due opzioni mostrano una riga per
-   codice con l’ultima versione osservata. Puoi anche cercare per codice,
+   coppia di venditore e codice con l’ultima versione osservata. Puoi anche cercare per codice,
    nome, partita IVA del venditore, tipo cliente e tipo di prezzo.
 3. Usa **Valida il** per filtrare le offerte le cui condizioni commerciali
    sono valide per almeno una parte della giornata. La data di edizione
@@ -315,12 +420,14 @@ direttamente da `/energy/import-log`. Restano validi gli indirizzi dei vecchi de
 | Storico PUN | `/energy/import-log/pun` | Mese, prezzo precedente e prezzo importato in €/kWh |
 | Tariffe elettriche | `/energy/import-log/tariff` | Data dell’edizione, parametro, unità, valori e fonti prima e dopo la rettifica |
 | Comuni ISTAT | `/energy/import-log/istat` | Codice, ingresso, modifica, cessazione o riattivazione con denominazione, provincia e regione |
+| Località ISTAT | `/energy/import-log/locality` | Codice località e comune, operazione e denominazioni precedenti e successive |
 
 Il registro richiede `ENERGY_IMPORT_LOG_ACCESS` e il dettaglio richiede
 anche `ENERGY_IMPORT_LOG_VIEW_ALL`. Le variazioni sono visibili a chi può
 consultare la griglia dei dati corrispondenti. L'apertura delle versioni
 richiede anche `ENERGY_OFFER_VIEW_ALL`. Con `ENERGY_CATALOG_ACCESS` puoi aprire
 **Dati → Cataloghi** anche dal pulsante **Cataloghi** in **Dati → Offerte**.
+Per vedere le variazioni delle località serve anche `ENERGY_MUNICIPALITY_ACCESS`.
 Più tentativi di importazione possono riguardare la stessa edizione.
 
 La migrazione `M202612310001EnergyImportReports` assegna ad `ADMIN` i permessi
@@ -330,7 +437,7 @@ permessi di simulazioni e comparatore, i comandi e i cron.
 
 Le variazioni delle offerte si ricavano dalle versioni aperte e chiuse in
 ciascuna edizione. Il conteggio delle modifiche comprende anche i cambiamenti
-testuali. Per il PUN, le tariffe e i comuni, ogni nuova esecuzione salva le
+testuali. Per il PUN, le tariffe, i comuni e le località, ogni nuova esecuzione salva le
 variazioni nella stessa transazione dei dati e dei contatori. Una rettifica
 può cambiare la sola fonte. Le righe invariate sono contate una volta e
 non vengono duplicate. Un tentativo saltato o fallito conserva il proprio
@@ -359,13 +466,13 @@ tengono conto di questa ricerca.
 |---|---|
 | Da verificare | Cambiamenti nelle condizioni economiche, commerciali o in entrambe. Il solo cambio di formato di un importo ha un esito distinto. |
 | Solo date | Cambia esclusivamente l’inizio o la fine della validità, oppure entrambi. |
-| Modificate | Somma di **Da verificare** e **Solo date**. Ogni codice conta una volta. |
+| Modificate | Somma di **Da verificare** e **Solo date**. Ogni offerta conta una volta. |
 | Nuove | Presenti solo nella seconda edizione e mai osservate prima della prima data scelta. |
 | Rientrate | Presenti solo nella seconda edizione, con almeno un’osservazione precedente alla prima data. |
 | Uscite | Presenti solo nella prima edizione. |
 | Invariate | Stesso contenuto nelle due edizioni, anche in caso di un’uscita intermedia. |
 
-Il confronto associa le offerte per `COD_OFFERTA`. Due codici distinti con lo
+Il confronto associa le offerte per `PIVA_UTENTE` e `COD_OFFERTA`. Due codici distinti con lo
 stesso nome rimangono separati. Un’offerta assente in entrambe le edizioni
 resta fuori dal conteggio. Per ricostruire gli eventi intermedi consulta lo
 storico della singola offerta. Sommare le variazioni dei log giornalieri può
@@ -384,6 +491,71 @@ La variazione di un prezzo unitario da sola non determina la spesa in bolletta.
 Il confronto è calcolato a richiesta sulle versioni MySQL. L’elenco esamina
 l’XML solo per i codici comuni con impronte diverse e non salva il risultato.
 Il comando di importazione e la sua pianificazione rimangono invariati.
+
+## Confronto pubblico
+
+Nella [home pubblica](../README.md#confronto-delle-offerte-dalla-bolletta)
+la lettura del PDF avviene nel browser. **Controlla i campi** invia a
+`POST /confronta-offerte` il profilo domestico, il codice offerta, il tipo
+di prezzo e gli eventuali prezzi confermati nel modulo. Il file, il suo nome e il nome dell’offerta
+restano sul dispositivo. La richiesta include il token CSRF. Solo il numero
+di pagina può apparire nell’URL. Le risposte usano `private, no-store`.
+Il server ricalcola il confronto a ogni pagina senza salvare profilo o risultati.
+Le pagine del gestionale conservano le proprie autorizzazioni.
+
+- Inserisci il comune di fornitura, ad esempio `Pisa (PI)`, un nome univoco
+  o le sei cifre ISTAT. Le offerte nazionali non richiedono un’area. Per
+  includere anche le offerte locali, il sistema risale dal comune attivo
+  alla provincia e alla regione. In caso di frazione usa le
+  [località ISTAT](#località-istat) e richiede una correzione se il comune
+  resta incerto. Si applicano i criteri di `ZoneOfferta` delle
+  [specifiche SII v5.1 del 23 dicembre 2026](https://siiportale.acquirenteunico.it/processi/trasversali/mercato-retail)
+  (§7.1, p. 60, XSD v5.0 per il tracciato dal 1° aprile 2026).
+- Indica residenza, potenza e consumo annuo. Le tre fasce devono sommare
+  esattamente il totale. Se mancano tutte, il sistema applica al totale
+  fornito la ripartizione domestica convenzionale delle
+  [regole del Portale Offerte v4.4 del 23 dicembre 2026](https://www.ilportaleofferte.it/portaleOfferte/resources/cms/documents/b943924c94e11c905fd24042726275d1.pdf#page=10)
+  (§3, p. 10), con F1 al 33%, F2 al 31% e F3 al 36%. F3 assorbe il residuo
+  dell’arrotondamento al Wh. Il modulo segnala la stima.
+- Se la bolletta contiene solo consumi parziali, il modulo precompila
+  il totale e le fasce disponibili e segnala che il periodo è incompleto.
+  I dati annui hanno la precedenza. Il lettore tiene separati i due periodi.
+  Il confronto usa i valori confermati senza proiettarli su dodici mesi.
+- Il [comparatore](#comparatore) simula un cambio fornitore domestico dal
+  mese corrente, con i parametri dell’ultima edizione. Il PUN ipotizzato
+  è la media degli ultimi 12 mesi consecutivi disponibili, altrimenti
+  l’ultimo mese disponibile. Restano fuori classifica le offerte che
+  richiedono dati o scelte aggiuntive, incluse quelle indicizzate al PUN
+  in assenza dello storico. Non si presume l’adesione a servizi opzionali.
+- Se il PDF espone una formula monoraria supportata e le relative quote
+  ricorrenti, **Prezzi della bolletta** mostra il prezzo fisso o lo spread
+  sul PUN, il dispacciamento in €/kWh e la quota di vendita in €/mese.
+  Per i prezzi fissi si cercano importi unitari comprensivi delle perdite.
+  Per il PUN servono un indice esplicito, colonne identificabili e spread
+  già comprensivo di perdite. Si applica il PUN dello scenario comune con
+  le perdite dell’edizione. Per la parte indicizzata vedi le
+  [regole del Portale Offerte v4.4](https://www.ilportaleofferte.it/portaleOfferte/resources/cms/documents/b943924c94e11c905fd24042726275d1.pdf#page=27) §3.5.1.
+- Le quote giornaliere sono moltiplicate per 365 e quelle mensili per 12.
+  La somma annua include l’eventuale quota fissa di dispacciamento ed è
+  riportata al mese con sei decimali. Il calcolo mantiene costanti i
+  corrispettivi confermati. Sono esclusi volture, canone TV e conguagli.
+  Quando sono presenti più formule per periodi espliciti, la proposta usa
+  solo l’ultimo periodo e richiede conferma. Una formula incompleta o
+  ambigua non genera prezzi. Il prezzo medio dello scontrino e il totale
+  da pagare non identificano i corrispettivi contrattuali.
+- I prezzi confermati hanno precedenza anche se il codice è sconosciuto.
+  Se l’archivio consente un calcolo e la stima differisce, la pagina espone
+  anche il risultato con i prezzi originali. Se mancano prezzi confermati
+  si cerca un contratto domestico con codice identico e tipo di prezzo
+  compatibile. I rientri dello stesso venditore con identica impronta XML
+  equivalgono a una sola versione. Condizioni diverse restano ambigue.
+  La data di attivazione può seguire la fine della commercializzazione.
+  Si ipotizzano ancora in vigore i prezzi ricorrenti della versione trovata.
+  Il tipo di prezzo della bolletta non limita le alternative. Il codice
+  attuale è escluso dalla classifica anche in caso di ambiguità.
+  Se manca il riferimento, restano consultabili i costi delle alternative.
+  Se i parametri domestici dell’edizione sono incompleti, un avviso sospende
+  la classifica.
 
 ## Comparatore
 
@@ -996,15 +1168,17 @@ Con un PUN di **0,100 €/kWh** e `lambda` pari a **0,10**, il PUN applicato
 | Tabella | Informazione conservata |
 |---|---|
 | `energy_catalog` | Data dell'edizione, nome del file e impronta SHA-256 |
-| `energy_offer` | Una anagrafica per `COD_OFFERTA`, con gli zeri iniziali |
+| `energy_offer` | Una anagrafica per venditore e `COD_OFFERTA`, con gli zeri iniziali |
 | `energy_offer_version` | Venditore (partita IVA), nome, tipo cliente e offerta, validità commerciale, impronta e XML della singola offerta |
 | `energy_offer_price` | Componenti e sconti della versione, importi decimali, unità, fasce e scaglioni |
 | `energy_market_price` | Indice, mese, prezzo in €/kWh e log dell'ultima modifica |
 | `energy_tariff` | Edizione, parametro elettrico, valore, fonte e log dell’ultima modifica |
 | `energy_municipality` | Codice e nome del comune, provincia, sigla, regione, stato attivo e log dell’ultima modifica |
+| `energy_locality` | Codice e nome della località, comune di appartenenza, stato attivo e log dell’ultima modifica |
 | `energy_import_log` | Tipo di importazione, orari, esito, file, impronta, contatori e messaggio |
 | `energy_import_price_change` | Mese PUN o edizione tariffaria, parametro, valori e fonti della variazione per log |
 | `energy_import_municipality_change` | Codice ISTAT, operazione e anagrafica prima e dopo la variazione per log |
+| `energy_import_locality_change` | Codice località ISTAT, operazione e denominazione prima e dopo la variazione per log |
 
 Una versione compare a partire da `from_catalog_id` e fino **escluso**
 `until_catalog_id`. Un valore finale nullo indica che la versione è ancora
@@ -1044,9 +1218,12 @@ LIMIT 10;
   ha la stessa data ma contenuto diverso, il comando segnala il conflitto.
   Due date diverse possono avere file identici.
 - Il lettore rifiuta XML troncati, DTD, struttura o namespace inattesi, cataloghi
-  vuoti, codici mancanti o duplicati e valori non rappresentabili.
-- Se manca più del **25%** dei codici dell'edizione precedente, l'import si ferma.
-  È una precauzione contro i file parziali. Non è possibile garantire la completezza
+  vuoti, codici mancanti o duplicati per lo stesso venditore e valori non rappresentabili.
+- Se manca più del **25%** delle offerte dell’edizione adiacente l’import si ferma,
+  salvo che tutte le assenze siano spiegate dalle date commerciali. Nell’import
+  giornaliero devono essere tutte scadute prima della nuova edizione. A ritroso
+  devono iniziare tutte dopo la data da recuperare. L’assenza dall’XML determina
+  sempre la chiusura. È una precauzione contro i file parziali. Non è possibile garantire la completezza
   di un XML ben formato basandosi sul solo numero di offerte.
 
 Dopo aver verificato la completezza con la fonte, si può indicare il numero di

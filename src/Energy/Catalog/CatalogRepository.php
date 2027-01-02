@@ -25,12 +25,22 @@ final readonly class CatalogRepository
         )->queryScalar();
     }
 
+    public function oldestDate(): ?string
+    {
+        return $this->boundaryDate(SORT_ASC);
+    }
+
     public function latestDate(): ?string
+    {
+        return $this->boundaryDate(SORT_DESC);
+    }
+
+    private function boundaryDate(int $order): ?string
     {
         $date = (new Query($this->db))
             ->select(['edition_date'])
             ->from('{{%energy_catalog}}')
-            ->orderBy(['edition_date' => SORT_DESC])
+            ->orderBy(['edition_date' => $order])
             ->limit(1)
             ->scalar();
 
@@ -39,7 +49,7 @@ final readonly class CatalogRepository
 
     public function findByDate(string $editionDate): ?CatalogEntity
     {
-        /** @var array{id: int|string, edition_date: string, file_name: string, file_sha256: string}|null $row */
+        /** @var array{id: int|string, edition_date: string, file_name: string, file_sha256: string, is_backfill: int|string}|null $row */
         $row = (new Query($this->db))
             ->from('{{%energy_catalog}}')
             ->where(['edition_date' => $editionDate])
@@ -50,6 +60,7 @@ final readonly class CatalogRepository
             fileName: $row['file_name'],
             fileSha256: $row['file_sha256'],
             id: (int) $row['id'],
+            isBackfill: (bool) $row['is_backfill'],
         );
     }
 
@@ -60,6 +71,7 @@ final readonly class CatalogRepository
             'edition_date' => $catalog->editionDate,
             'file_name' => $catalog->fileName,
             'file_sha256' => $catalog->fileSha256,
+            'is_backfill' => (int) $catalog->isBackfill,
             'created_at' => $catalog->createdAt,
             'updated_at' => $catalog->updatedAt,
         ])->execute();

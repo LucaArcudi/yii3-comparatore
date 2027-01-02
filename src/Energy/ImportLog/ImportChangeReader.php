@@ -21,7 +21,7 @@ final readonly class ImportChangeReader
         $query = $type === ImportLogEntity::CATALOG
             ? $this->offers((int) $log['catalog_id'], (string) $log['edition_date'])
             : $this->stored($log);
-        if (in_array($type, [ImportLogEntity::CATALOG, ImportLogEntity::ISTAT], true)) {
+        if (in_array($type, [ImportLogEntity::CATALOG, ImportLogEntity::ISTAT, ImportLogEntity::LOCALITY], true)) {
             $columns = ['code', 'previous_name', 'name'];
             $order = 'code';
         } else {
@@ -59,9 +59,11 @@ final readonly class ImportChangeReader
 
     private function stored(array $log): Query
     {
-        $table = $log['import_type'] === ImportLogEntity::ISTAT
-            ? '{{%energy_import_municipality_change}}'
-            : '{{%energy_import_price_change}}';
+        $table = match ($log['import_type']) {
+            ImportLogEntity::ISTAT => '{{%energy_import_municipality_change}}',
+            ImportLogEntity::LOCALITY => '{{%energy_import_locality_change}}',
+            default => '{{%energy_import_price_change}}',
+        };
 
         return (new Query($this->db))->from($table)->where(['import_log_id' => (int) $log['id']]);
     }

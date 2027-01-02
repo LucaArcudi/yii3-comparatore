@@ -75,7 +75,8 @@ final readonly class IndexAction
                 $errors['edition'][] = Translate::t('È disponibile un nuovo catalogo. Ripeti il confronto per aggiornare i risultati.');
             } elseif ($errors === [] && $town !== null) {
                 $input->municipality = $town->label();
-                $result = $this->comparator->compare($input, $town, $edition, $now->format('Y-m-d H:i:s'), $versions);
+                $contract = $input->current->contract === 'catalog' ? $versions[(int) $input->current->version] : null;
+                $result = $this->comparator->compare($input, $town, $edition, $now->format('Y-m-d H:i:s'), $contract);
                 $page = $request->getQueryParams()['page'] ?? null;
                 if (is_string($page) && preg_match('/^[1-9]\d{0,6}$/D', $page)) {
                     $query['page'] = $page;

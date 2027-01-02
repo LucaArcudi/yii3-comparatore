@@ -48,11 +48,90 @@ final readonly class MunicipalityReader
         return is_string($date) ? $date : null;
     }
 
+    public function localitiesDue(): bool
+    {
+        // Un cambio dei comuni rende necessario ripetere gli abbinamenti anche a parità di archivio.
+        $last = (new Query($this->db))->from('{{%energy_import_log}}')
+            ->select(['import_type', 'status', 'finished_at'])
+            ->where(['or',
+                ['import_type' => ImportLogEntity::ISTAT, 'status' => ImportLogEntity::IMPORTED],
+                ['import_type' => ImportLogEntity::LOCALITY],
+            ])->orderBy(['id' => SORT_DESC])->limit(1)->one();
+
+        return is_array($last) && ($last['import_type'] === ImportLogEntity::ISTAT
+            || $last['status'] === ImportLogEntity::FAILED
+            || substr((string) $last['finished_at'], 0, 10) <= gmdate('Y-m-d', time() - 30 * 86400));
+    }
+
+    /** @return array<array-key,true> */
+    public function activeCodes(): array
+    {
+        /** @var list<string> $codes */
+        $codes = $this->municipalities()->select(['code'])->where(['active' => 1])->column();
+        return array_fill_keys($codes, true);
+    }
+
     public function find(string $code): ?MunicipalityEntity
     {
         $row = $this->municipalities()->where(['active' => 1, 'code' => $code])->one();
 
         return is_array($row) ? $this->entity($row) : null;
+    }
+
+    /** La bolletta può riportare solo il nome. Non scegliere il primo omonimo. */
+    public function resolve(string $place): ?MunicipalityEntity
+    {
+        if (preg_match('/^[0-9]{6}$/D', $place)) {
+            return $this->find($place);
+        }
+        $criteria = ['active' => 1, 'name' => $place];
+        if (preg_match('/^(.+?)\s*\(([a-z]{2})\)$/iD', $place, $parts)) {
+            $criteria['name'] = $parts[1];
+            $criteria['province_abbr'] = strtoupper($parts[2]);
+        }
+        // La collation ordinaria equipara anche nomi distinti come Riva e Rivà.
+        $name = [':placeName' => mb_strtoupper($criteria['name'])];
+        /** @var list<array> $rows */
+        $rows = $this->municipalities()->where($criteria)
+            ->andWhere('CAST(UPPER(name) AS BINARY) = :placeName', $name)->limit(2)->all();
+        if ($rows === [] && isset($criteria['province_abbr'])) {
+            $codes = (new Query($this->db))->from('{{%energy_locality}}')
+                ->select(['municipality_code'])->where(['active' => 1, 'name' => $criteria['name']])
+                ->andWhere('CAST(UPPER(name) AS BINARY) = :placeName', $name);
+            /** @var list<array> $rows */
+            $rows = $this->municipalities()->where([
+                'active' => 1, 'province_abbr' => $criteria['province_abbr'], 'code' => $codes,
+            ])->limit(2)->all();
+        }
+
+        return count($rows) === 1 ? $this->entity($rows[0]) : null;
+    }
+
+    /**
+     * La home può riconoscere una frazione senza inviare l'indirizzo letto dal PDF.
+     * Un nome comunale nella stessa provincia ha sempre precedenza sulle località.
+     * @return array<string,list<string>>
+     */
+    public function localityNames(): array
+    {
+        $query = (new Query($this->db))->from(['l' => '{{%energy_locality}}'])
+            ->innerJoin(['m' => '{{%energy_municipality}}'], 'm.code = l.municipality_code')
+            ->leftJoin(['direct' => '{{%energy_municipality}}'], 'direct.active = 1 AND direct.name = l.name
+                AND direct.province_abbr = m.province_abbr AND CAST(UPPER(direct.name) AS BINARY) = CAST(UPPER(l.name) AS BINARY)')
+            ->select(['l.name', 'town' => 'm.name', 'm.province_abbr'])
+            ->where(['m.active' => 1, 'l.active' => 1, 'direct.code' => null]);
+        $names = [];
+        /** @var array{name:string,town:string,province_abbr:string} $row */
+        foreach ($query->each() as $row) {
+            $suffix = ' (' . $row['province_abbr'] . ')';
+            $place = mb_strtoupper($row['name']) . $suffix;
+            $town = $row['town'] . $suffix;
+            if (!isset($names[$place]) || !in_array($town, $names[$place], true)) {
+                $names[$place][] = $town;
+            }
+        }
+
+        return $names;
     }
 
     /** @return list<string> */

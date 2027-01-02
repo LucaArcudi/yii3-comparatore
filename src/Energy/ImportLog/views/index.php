@@ -33,7 +33,7 @@ $this->setParameter('breadcrumbs', [
 
 $baseUrl = '/energy/import-log' . ($type === null ? '' : '/' . $type);
 $labels = ImportLogPresenter::counters($type);
-$tracksRemovals = !in_array($type, [ImportLogEntity::PUN, ImportLogEntity::TARIFF], true);
+$tracksRemovals = $type === null || in_array($type, ImportLogEntity::TYPES_WITH_REMOVALS, true);
 
 $modalId = 'energy-import-log-filters';
 $fields = [];
@@ -118,13 +118,13 @@ echo Grid::render(
             header: $labels['removed'],
             visible: $tracksRemovals,
             withSorting: false,
-            content: static fn(array $row): string => in_array($row['import_type'], [ImportLogEntity::CATALOG, ImportLogEntity::ISTAT], true) ? (string) $row['removed_count'] : '–',
+            content: static fn(array $row): string => in_array($row['import_type'], ImportLogEntity::TYPES_WITH_REMOVALS, true) ? (string) $row['removed_count'] : '–',
         ),
         new DataColumn(
             header: $labels['returned'],
             visible: $tracksRemovals,
             withSorting: false,
-            content: static fn(array $row): string => in_array($row['import_type'], [ImportLogEntity::CATALOG, ImportLogEntity::ISTAT], true) ? (string) $row['returned_count'] : '–',
+            content: static fn(array $row): string => in_array($row['import_type'], ImportLogEntity::TYPES_WITH_REMOVALS, true) ? (string) $row['returned_count'] : '–',
         ),
         new DataColumn(
             header: Translate::t('Azioni'),

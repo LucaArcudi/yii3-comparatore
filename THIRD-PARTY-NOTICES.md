@@ -4,7 +4,7 @@ Questo documento riguarda esclusivamente codice e risorse di terze parti
 inclusi nell'artefatto distribuito. Le dipendenze PHP installate da Composer
 sono fuori perimetro e sono censite in `composer.lock`.
 
-Le versioni npm sono ricavate da
+Le versioni npm del tema sono ricavate da
 [`docs/assets/architectui-4.5.0-package-lock-cleanup.json`](docs/assets/architectui-4.5.0-package-lock-cleanup.json).
 Per il CSS vendorizzato, che non è descritto dal lockfile, sono indicati
 separatamente banner, confronti con i tag upstream e limiti dell'evidenza.
@@ -13,6 +13,7 @@ separatamente banner, confronti con i tag upstream e limiti dell'evidenza.
 
 | Componente | Versione distribuita | Origine | Licenza ed evidenza |
 |---|---:|---|---|
+| PDF.js | 6.5.438 | [pdfjs-dist](https://www.npmjs.com/package/pdfjs-dist/v/6.5.438) | [Apache-2.0](public/vendor/pdfjs-6.5.438/LICENSE), Copyright 2024 Mozilla Foundation. Il modulo e il worker provengono dal [pacchetto bloccato](docs/assets/pdfjs/package-lock.json). |
 | `yiisoft/app` | revisione di derivazione non fissata | <https://github.com/yiisoft/app> | BSD-3-Clause. La derivazione è dichiarata in `docs/documentazione-progetto.md`; copyright e testo provengono dal `LICENSE.md` upstream. |
 | ArchitectUI HTML Free | 4.5.0, commit `06ff61cf4d15c281657122208f37658dd3499215` | <https://github.com/DashboardPack/architectui-html-theme-free> | MIT. Evidenza: `LICENSE` del tag `v4.5.0` e banner conservato in `src/Shared/resources/architectui/assets/styles/main.css`. |
 | Bootstrap JavaScript | 5.3.8 | <https://github.com/twbs/bootstrap> | MIT. Versione dal lockfile finale e da `src/Shared/resources/architectui/assets/scripts/main.js.LICENSE.txt`; testo dal `LICENSE` del pacchetto 5.3.8. |

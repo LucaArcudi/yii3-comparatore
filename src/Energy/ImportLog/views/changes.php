@@ -61,6 +61,7 @@ $fields[] = [
         ImportLogEntity::CATALOG => Translate::t('Codice o nome offerta'),
         ImportLogEntity::PUN => Translate::t('Mese (AAAA-MM)'),
         ImportLogEntity::TARIFF => Translate::t('Parametro'),
+        ImportLogEntity::LOCALITY => Translate::t('Località o codice ISTAT'),
         default => Translate::t('Comune o codice ISTAT'),
     },
     'widget' => 'textFilter',
@@ -108,6 +109,15 @@ if ($importType === ImportLogEntity::CATALOG) {
             encodeContent: false,
         );
     }
+} elseif ($importType === ImportLogEntity::LOCALITY) {
+    $columns[] = new DataColumn(property: 'code', header: Translate::t('Codice ISTAT'));
+    $columns[] = new DataColumn(
+        header: Translate::t('Codice comune'),
+        content: static fn(array $row): string => substr((string) $row['code'], 0, 6),
+        withSorting: false,
+    );
+    $columns[] = new DataColumn(property: 'previous_name', header: Translate::t('Prima'));
+    $columns[] = new DataColumn(property: 'name', header: Translate::t('Dopo'));
 } elseif ($importType === ImportLogEntity::ISTAT) {
     $columns[] = new DataColumn(property: 'code', header: Translate::t('Codice ISTAT'));
     $columns[] = new DataColumn(
@@ -167,6 +177,7 @@ echo Grid::render(
         ImportLogEntity::CATALOG => Translate::t('Variazioni delle offerte'),
         ImportLogEntity::PUN => Translate::t('Mensilità PUN nuove o rettificate'),
         ImportLogEntity::TARIFF => Translate::t('Parametri nuovi o rettificati'),
+        ImportLogEntity::LOCALITY => Translate::t('Variazioni delle località ISTAT'),
         default => Translate::t('Variazioni dei comuni ISTAT'),
     },
     reader: $changes,

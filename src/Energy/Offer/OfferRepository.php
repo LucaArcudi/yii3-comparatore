@@ -11,12 +11,12 @@ final readonly class OfferRepository
 {
     public function __construct(private ConnectionInterface $db) {}
 
-    public function findIdByCode(string $code): ?int
+    public function findIdByCode(string $code, string $sellerVat): ?int
     {
         $id = (new Query($this->db))
             ->select(['id'])
             ->from('{{%energy_offer}}')
-            ->where(['code' => $code])
+            ->where(['code' => $code, 'seller_vat' => $sellerVat])
             ->scalar();
 
         return is_numeric($id) ? (int) $id : null;
@@ -27,6 +27,7 @@ final readonly class OfferRepository
         $offer->stampCreated(null);
         $this->db->createCommand()->insert('{{%energy_offer}}', [
             'code' => $offer->code,
+            'seller_vat' => $offer->sellerVat,
             'created_at' => $offer->createdAt,
             'updated_at' => $offer->updatedAt,
         ])->execute();
@@ -47,12 +48,36 @@ final readonly class OfferRepository
         ], ['id' => $versionIds, 'until_catalog_id' => null])->execute();
     }
 
+    /** @param list<int> $versionIds */
+    public function extendVersions(array $versionIds, int $catalogId): void
+    {
+        foreach (array_chunk($versionIds, 500) as $batch) {
+            $this->db->createCommand()->update('{{%energy_offer_version}}', [
+                'from_catalog_id' => $catalogId,
+                'updated_at' => date('Y-m-d H:i:s'),
+            ], ['id' => $batch])->execute();
+        }
+    }
+
+    public function firstCatalogId(int $offerId): int
+    {
+        return (int) (new Query($this->db))
+            ->select(['c.id'])
+            ->from(['v' => '{{%energy_offer_version}}'])
+            ->innerJoin(['c' => '{{%energy_catalog}}'], 'c.id = v.from_catalog_id')
+            ->where(['v.offer_id' => $offerId])
+            ->orderBy(['c.edition_date' => SORT_ASC])
+            ->limit(1)
+            ->scalar();
+    }
+
     public function createVersion(OfferVersionEntity $version): void
     {
         $version->stampCreated(null);
         $this->db->createCommand()->insert('{{%energy_offer_version}}', [
             'offer_id' => $version->offerId,
             'from_catalog_id' => $version->fromCatalogId,
+            'until_catalog_id' => $version->untilCatalogId,
             'content_hash' => $version->contentHash,
             'seller_vat' => $version->sellerVat,
             'name' => $version->name,

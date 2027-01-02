@@ -12,7 +12,7 @@ final readonly class OfferInput
 {
     public string $code;
     public string $contentHash;
-    private string $sellerVat;
+    public string $sellerVat;
 
     public function __construct(
         private SimpleXMLElement $offer,
@@ -24,7 +24,7 @@ final readonly class OfferInput
         $this->contentHash = self::fingerprint($offer);
     }
 
-    public function toVersion(int $offerId, int $catalogId): OfferVersionEntity
+    public function toVersion(int $offerId, int $catalogId, ?int $untilCatalogId = null): OfferVersionEntity
     {
         $details = self::single($this->offer->DettaglioOfferta, 'DettaglioOfferta');
         $validity = self::single($this->offer->ValiditaOfferta, 'ValiditaOfferta');
@@ -48,19 +48,21 @@ final readonly class OfferInput
             validFrom: $validFrom,
             validTo: $validTo,
             sourceXml: $this->xml,
-            prices: $this->prices(),
+            prices: $this->prices($untilCatalogId !== null),
+            untilCatalogId: $untilCatalogId,
         );
     }
 
     /** @return list<OfferPriceEntity> */
-    private function prices(): array
+    private function prices(bool $historical): array
     {
         $prices = [];
         /** @var SimpleXMLElement $component */
         foreach ($this->offer->ComponenteImpresa ?? [] as $component) {
             array_push($prices, ...self::componentPrices($component));
         }
-        if ($prices === []) {
+        // Le prime edizioni XML includono anche schede senza ComponenteImpresa.
+        if ($prices === [] && !$historical) {
             throw new DomainException('Offerta priva di componenti di prezzo.');
         }
         /** @var SimpleXMLElement $discount */

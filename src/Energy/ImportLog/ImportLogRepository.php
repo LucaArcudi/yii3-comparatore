@@ -78,6 +78,43 @@ final readonly class ImportLogRepository
         }
     }
 
+    /** @param array<array-key,array{string,?string,?string}> $changes */
+    public function saveLocalities(int $logId, array $changes): void
+    {
+        foreach (array_chunk($changes, 400, true) as $batch) {
+            $rows = [];
+            foreach ($batch as $code => [$operation, $before, $after]) {
+                $rows[] = [
+                    'import_log_id' => $logId, 'code' => (string) $code,
+                    'operation' => $operation, 'previous_name' => $before, 'name' => $after,
+                ];
+            }
+            $this->db->createCommand()->insertBatch('{{%energy_import_locality_change}}', $rows)->execute();
+        }
+    }
+
+    public function updateCatalogChanges(int $catalogId, int $new, int $changed, int $unchanged, int $removed): void
+    {
+        $this->db->createCommand()->update('{{%energy_import_log}}', [
+            'new_count' => $new,
+            'changed_count' => $changed,
+            'unchanged_count' => $unchanged,
+            'removed_count' => $removed,
+        ], ['catalog_id' => $catalogId, 'import_type' => ImportLogEntity::CATALOG, 'status' => ImportLogEntity::IMPORTED])->execute();
+    }
+
+    public function markReturns(int $catalogId, int $count): void
+    {
+        $this->db->createCommand(
+            'UPDATE {{%energy_import_log}} SET new_count = new_count - :delta, returned_count = returned_count + :returns
+             WHERE catalog_id = :id AND import_type = :type AND status = :status',
+            [
+                ':delta' => $count, ':returns' => $count, ':id' => $catalogId,
+                ':type' => ImportLogEntity::CATALOG, ':status' => ImportLogEntity::IMPORTED,
+            ],
+        )->execute();
+    }
+
     public function finish(ImportLogEntity $log): void
     {
         $log->stampUpdated(null);
