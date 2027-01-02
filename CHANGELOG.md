@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Aggiornato `yiisoft/db` dalla versione 2.0.1 alla 2.1.2 per correggere la gestione dei nomi di colonna nelle query SQL ([GHSA-5p88-cc36-983w](https://github.com/yiisoft/db/security/advisories/GHSA-5p88-cc36-983w)).
 - Corretti gli indirizzi mensili di XML e CSV per gennaio-settembre. Il controllo sulle uscite superiori al 25% riconosce le scadenze collettive di fine periodo.
 - Aggiunto [`energy:import-history`](docs/energy-import.md#recupero-storico) per caricare a ritroso i cataloghi dal 2022, anche a lotti. La migrazione `M202701020002EnergyCatalogHistory` distingue venditori con lo stesso codice e separa il recupero degli XML dal cron delle tariffe.
 - Il [confronto pubblico](docs/energy-import.md#confronto-pubblico) stima il risparmio anche senza offerta in archivio se la bolletta consente di verificare le quote monorarie a prezzo fisso o indicizzate al PUN. Le differenze rispetto alla stima da catalogo vengono segnalate.
